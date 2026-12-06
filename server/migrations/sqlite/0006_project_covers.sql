@@ -1,0 +1,1 @@
+ALTER TABLE projects ADD COLUMN cover_version INTEGER NOT NULL DEFAULT 0;

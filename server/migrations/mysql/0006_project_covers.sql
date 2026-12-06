@@ -1,0 +1,1 @@
+ALTER TABLE projects ADD COLUMN cover_version BIGINT NOT NULL DEFAULT 0;

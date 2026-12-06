@@ -1,0 +1,7 @@
+# GPU override: host must have the NVIDIA driver and NVIDIA Container Toolkit.
+#   ./scripts/build-image.sh && docker compose -f compose.yaml -f compose.nvidia.yaml up -d
+services:
+  subweb:
+    gpus: all
+    environment:
+      TRANSCODER_BACKEND: ${TRANSCODER_BACKEND:-auto}

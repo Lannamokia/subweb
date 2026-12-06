@@ -1,0 +1,70 @@
+# Split web/worker with PostgreSQL and a shared media volume. Run migrations
+# first with the same image:
+#   docker compose -f compose.external-db.yaml run --rm migrate
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: subweb
+      POSTGRES_USER: subweb
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U subweb -d subweb"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - subweb-pg:/var/lib/postgresql/data
+
+  migrate:
+    build: .
+    image: subweb:local
+    environment: &db-env
+      APP_ROLE: migrate
+      DATABASE_URL: postgres://subweb:${POSTGRES_PASSWORD}@db:5432/subweb
+      DATA_DIR: /data
+      SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD}
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - subweb-media:/data
+
+  web:
+    image: subweb:local
+    environment:
+      <<: *db-env
+      APP_ROLE: web
+      PORT: "8080"
+      WEB_DIR: /app/dist
+    ports:
+      - "${PUBLISH_PORT:-8080}:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    volumes:
+      - subweb-media:/data
+    restart: unless-stopped
+
+  worker:
+    image: subweb:local
+    environment:
+      <<: *db-env
+      APP_ROLE: worker
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-1}
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    volumes:
+      - subweb-media:/data
+    restart: unless-stopped
+
+volumes:
+  subweb-pg:
+  subweb-media:

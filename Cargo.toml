@@ -1,0 +1,59 @@
+[workspace]
+members = ["server"]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+rust-version = "1.85"
+
+[workspace.dependencies]
+axum = { version = "0.8", features = ["ws", "multipart"] }
+base64 = "0.22"
+bytes = "1"
+encoding_rs = "0.8"
+oxifont-webfont = { version = "0.2.2", features = ["woff1", "woff2"] }
+ttf-parser = "0.25"
+woff2-patched = "0.4"
+futures-util = "0.3"
+hex = "0.4"
+hmac = "0.12"
+aes-gcm = "0.10"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+quick-xml = { version = "0.37", features = ["serialize"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }
+url = "2"
+zip = { version = "2", default-features = false, features = ["deflate", "aes-crypto"] }
+http = "1"
+mime_guess = "2"
+rustfft = "6.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+sqlx = { version = "0.8", default-features = false, features = [
+  "runtime-tokio-rustls",
+  "any",
+  "sqlite",
+  "postgres",
+  "mysql",
+  "migrate",
+  "macros",
+] }
+thiserror = "2"
+tokio = { version = "1", features = ["full"] }
+tokio-util = "0.7"
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.6", features = ["trace", "timeout", "limit", "fs"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+argon2 = "0.5"
+
+[workspace.lints.rust]
+warnings = "deny"
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = "deny"
+pedantic = "deny"

@@ -1,0 +1,22 @@
+services:
+  subweb:
+    image: subweb:local
+    env_file:
+      - .env
+    environment:
+      PORT: "8080"
+      DATA_DIR: /data
+      WEB_DIR: /app/dist
+      APP_ROLE: ${APP_ROLE:-all}
+      DATABASE_URL: ${DATABASE_URL:-sqlite:////data/app.db}
+      SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY in .env}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+    ports:
+      - "${PUBLISH_PORT:-8080}:8080"
+    volumes:
+      - subweb-data:/data
+    restart: unless-stopped
+    stop_grace_period: 30s
+
+volumes:
+  subweb-data:

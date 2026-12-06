@@ -1,0 +1,12 @@
+# Intel QSV / VAAPI override. The host must expose /dev/dri and the container
+# user must be able to open the render node.
+#   ./scripts/build-image.sh && docker compose -f compose.yaml -f compose.dri.yaml up -d
+services:
+  subweb:
+    devices:
+      - /dev/dri:/dev/dri
+    group_add:
+      - video
+      - render
+    environment:
+      TRANSCODER_BACKEND: ${TRANSCODER_BACKEND:-auto}

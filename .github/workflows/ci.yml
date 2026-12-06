@@ -1,0 +1,118 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e
+
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all -- --check
+      - run: RUSTFLAGS="-D warnings" cargo check --workspace --all-targets --all-features
+      - run: RUSTFLAGS="-D warnings" cargo test --workspace --all-features
+      - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+      - run: RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps
+
+  database-matrix:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: subweb
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: testpass
+        ports: ["15432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+      mysql:
+        image: mariadb:11
+        env:
+          MARIADB_ROOT_PASSWORD: testpass
+          MARIADB_DATABASE: subweb
+        ports: ["13306:3306"]
+        options: >-
+          --health-cmd "mariadb-admin ping -uroot -ptestpass --silent"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: PostgreSQL migration and workflow
+        env:
+          TEST_POSTGRES_URL: postgres://postgres:testpass@127.0.0.1:15432/subweb
+        run: RUSTFLAGS="-D warnings" cargo test --test postgres --all-features -- --nocapture
+      - name: MariaDB/MySQL migration and workflow
+        env:
+          TEST_MYSQL_URL: mysql://root:testpass@127.0.0.1:13306/subweb
+        run: RUSTFLAGS="-D warnings" cargo test --test mysql --all-features -- --nocapture
+
+  docker-smoke:
+    runs-on: ubuntu-latest
+    needs: backend
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t subweb:ci .
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Run container and verify health/login
+        run: |
+          docker run -d --name subweb-ci -p 18080:8080 \
+            -e SECRET_KEY=ci-secret-ci-secret \
+            -e ADMIN_USERNAME=admin \
+            -e ADMIN_PASSWORD=ci-password \
+            -e DATA_DIR=/data \
+            subweb:ci
+          for i in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:18080/health/ready; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:18080/health/ready
+          curl -fsS -H 'Content-Type: application/json' \
+            -d '{"username":"admin","password":"ci-password"}' \
+            http://127.0.0.1:18080/api/auth/login
+      - name: Remote + JASSUB + profile browser tests
+        env:
+          SUBWEB_REMOTE_BASE: http://127.0.0.1:18080
+          SUBWEB_ADMIN_PASSWORD: ci-password
+        run: npm run e2e:remote
+      - name: Container logs
+        if: always()
+        run: docker logs --tail 100 subweb-ci
+      - name: Remove container
+        if: always()
+        run: docker rm -f subweb-ci
