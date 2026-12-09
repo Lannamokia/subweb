@@ -25,6 +25,8 @@ import {
   type LinePatch,
   type Mutation,
   type RealtimeHandle,
+  type VerticalTextMode,
+  type VerticalTextResult,
 } from '../services/api';
 import { getEditorService, getRemoteBackend } from '../services/service';
 import { applyMutation, type MutableState } from '../services/mutations';
@@ -170,6 +172,23 @@ export interface EditorStore {
   undo(): void;
   redo(): void;
 
+  verticalText(options: {
+    spacingRatio: number;
+    mode: VerticalTextMode;
+    allowMissingGlyphs: boolean;
+    alignment?: number;
+    centerX?: number;
+    centerY?: number;
+  }): Promise<VerticalTextResult>;
+  /** Read-only preview: never mutates lines, revision, history or save state. */
+  verticalTextPreview(options: {
+    spacingRatio: number;
+    mode: VerticalTextMode;
+    allowMissingGlyphs: boolean;
+    alignment?: number;
+    centerX?: number;
+    centerY?: number;
+  }): Promise<VerticalTextResult>;
   flushSave(): Promise<void>;
   exportAss(): Promise<string>;
   attachMedia(
@@ -1375,6 +1394,126 @@ export const useEditorStore = create<EditorStore>((set, get) => {
         undoStack: [...prev.undoStack, op],
       }));
       void sendToBackend(op.forward, { ...op, id: uuid() });
+    },
+
+    async verticalTextPreview(options) {
+      const service = getEditorService();
+      if (!service.verticalTextPreview) {
+        throw new Error('当前服务不支持竖排文字预览');
+      }
+      const s = get();
+      const selected = new Set(s.selection.ids);
+      const sourceLines = s.lines.filter((line) => selected.has(line.id));
+      if (!sourceLines.length) throw new Error('请选择要转换的字幕行');
+      return service.verticalTextPreview({
+        lineIds: sourceLines.map((line) => line.id),
+        expectedVersions: Object.fromEntries(
+          sourceLines.map((line) => [line.id, line.version]),
+        ),
+        baseRevision: s.revision,
+        spacingRatio: options.spacingRatio,
+        mode: options.mode,
+        allowMissingGlyphs: options.allowMissingGlyphs,
+        alignment: options.alignment,
+        centerX: options.centerX,
+        centerY: options.centerY,
+      });
+    },
+
+    async verticalText(options) {
+      // 先落定防抖中的文本草稿，避免用旧 version/revision 发起转换。
+      await get().flushAndSettle();
+      const service = getEditorService();
+      if (!service.verticalText) {
+        throw new Error('当前服务不支持竖排文字');
+      }
+      const s = get();
+      const selected = new Set(s.selection.ids);
+      const sourceLines = s.lines.filter((line) => selected.has(line.id));
+      if (!sourceLines.length) throw new Error('请选择要转换的字幕行');
+      const operationId = uuid();
+      const request = {
+        operationId,
+        lineIds: sourceLines.map((line) => line.id),
+        expectedVersions: Object.fromEntries(
+          sourceLines.map((line) => [line.id, line.version]),
+        ),
+        baseRevision: s.revision,
+        spacingRatio: options.spacingRatio,
+        mode: options.mode,
+        allowMissingGlyphs: options.allowMissingGlyphs,
+        alignment: options.alignment,
+        centerX: options.centerX,
+        centerY: options.centerY,
+      };
+      // Register before the HTTP request so a WS echo (which can arrive before
+      // the response) does not apply the operation twice.
+      ownOpIds.add(operationId);
+      try {
+        const result = await service.verticalText(request);
+        const generatedIds = new Set(result.generatedLines.map((line) => line.id));
+        const forward: Mutation[] = [];
+        for (const source of sourceLines) {
+          const group = result.generatedBySource[source.id] ?? [];
+          if (group.length) {
+            forward.push({ kind: 'insert-lines', afterId: source.id, lines: group });
+          }
+        }
+        forward.push({ kind: 'delete-lines', lines: sourceLines });
+
+        const blocks: { anchor: string | null; lines: SubtitleLine[] }[] = [];
+        let block: SubtitleLine[] = [];
+        let anchor: string | null = null;
+        for (let index = 0; index < s.lines.length; index += 1) {
+          const line = s.lines[index];
+          if (selected.has(line.id)) {
+            if (!block.length) anchor = index > 0 ? s.lines[index - 1].id : null;
+            block.push(line);
+          } else if (block.length) {
+            blocks.push({ anchor, lines: block });
+            block = [];
+          }
+        }
+        if (block.length) blocks.push({ anchor, lines: block });
+        const inverse: Mutation[] = [
+          { kind: 'delete-lines', lines: result.generatedLines },
+          ...blocks.map((item) => ({
+            kind: 'insert-lines',
+            afterId: item.anchor,
+            lines: item.lines,
+          }) as Mutation),
+        ];
+        applyLocal(forward);
+        const activeId = result.generatedLines[0]?.id ?? null;
+        set((state) => ({
+          revision: result.revision,
+          undoStack: [
+            ...state.undoStack,
+            {
+              id: operationId,
+              summary: `竖排文字（${sourceLines.length} 行 → ${result.generatedLines.length} 行）`,
+              forward,
+              inverse,
+            },
+          ],
+          redoStack: [],
+          saveState: 'saved',
+          selection: {
+            ids: [...generatedIds],
+            activeId,
+            anchorId: activeId,
+          },
+          editingLineId: activeId,
+          conflicts: [],
+        }));
+        realtime?.setEditingLine(activeId);
+        get().toast('success', `竖排文字完成：生成 ${result.generatedLines.length} 行`);
+        return result;
+      } catch (error) {
+        ownOpIds.delete(operationId);
+        get().toast('error', error instanceof Error ? error.message : '竖排文字转换失败');
+        throw error;
+      }
     },
 
     async flushSave() {

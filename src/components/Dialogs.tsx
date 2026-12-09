@@ -21,6 +21,7 @@ export function DialogShell({
   xl,
   testId,
   onClose,
+  className,
 }: {
   title: string;
   children: React.ReactNode;
@@ -28,6 +29,7 @@ export function DialogShell({
   /** 比 wide 更宽（转码档位/硬件/安全审计等宽表格弹窗） */
   xl?: boolean;
   testId?: string;
+  className?: string;
   /** 默认关闭 uiStore 对话框；向导等自管理场景可覆盖 */
   onClose?: () => void;
 }) {
@@ -98,7 +100,7 @@ export function DialogShell({
     >
       <div
         ref={dialogRef}
-        className={`dialog${wide ? ' wide' : ''}${xl ? ' xl' : ''}`}
+        className={`dialog${wide ? ' wide' : ''}${xl ? ' xl' : ''}${className ? ` ${className}` : ''}`}
         role="dialog"
         aria-modal="true"
         aria-label={title}

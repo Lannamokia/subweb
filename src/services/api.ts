@@ -79,6 +79,40 @@ export type ApplyResult =
   | { ok: false; reason: 'conflict'; conflicts: ApplyConflict[] }
   | { ok: false; reason: 'forbidden' | 'invalid'; message: string };
 
+export type VerticalTextMode = 'auto' | 'text' | 'drawing';
+
+export interface VerticalTextRequest {
+  /** Apply only; preview may omit it. */
+  operationId?: string;
+  lineIds: string[];
+  expectedVersions?: Record<string, number>;
+  baseRevision?: number;
+  spacingRatio: number;
+  mode: VerticalTextMode;
+  allowMissingGlyphs: boolean;
+  /** Whole-block 1..9 alignment; omit to follow each source line. */
+  alignment?: number;
+  /** Exact whole-block center in PlayRes coordinates. */
+  centerX?: number;
+  centerY?: number;
+}
+
+export interface VerticalPoint {
+  x: number;
+  y: number;
+}
+
+export interface VerticalTextResult {
+  operationId: string;
+  revision: number;
+  generatedLines: SubtitleLine[];
+  generatedBySource: Record<string, SubtitleLine[]>;
+  warnings: string[];
+  textUnits: number;
+  drawingUnits: number;
+  blockCenters: Record<string, VerticalPoint>;
+}
+
 export interface ApplyMeta {
   userId: string;
   userName: string;
@@ -116,6 +150,10 @@ export interface EditorService {
     inverse: Mutation[] | null;
   } | null>;
   exportAss(): Promise<string>;
+  /** Convert selected lines on the server and apply one atomic operation. */
+  verticalText?(request: VerticalTextRequest): Promise<VerticalTextResult>;
+  /** Read-only preview; must not write store, revision, history or audit. */
+  verticalTextPreview?(request: VerticalTextRequest): Promise<VerticalTextResult>;
   /** 仅 mock：重置演示数据 */
   resetDemo?(): Promise<void>;
 

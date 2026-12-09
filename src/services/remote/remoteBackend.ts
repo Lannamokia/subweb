@@ -26,6 +26,8 @@ import type {
   RealtimeEvent,
   RealtimeHandle,
   RealtimeHandlers,
+  VerticalTextRequest,
+  VerticalTextResult,
 } from '../api';
 import {
   HardwareUnsupportedError,
@@ -503,6 +505,51 @@ export class RemoteBackend implements EditorService {
       reason: body.reason === 'forbidden' ? 'forbidden' : 'invalid',
       message: body.message ?? body.error?.message ?? `保存失败（HTTP ${response.status}）`,
     };
+  }
+
+  async verticalText(request: VerticalTextRequest): Promise<VerticalTextResult> {
+    if (!this.projectId) throw new Error('未选择项目');
+    const response = await this.fetchMutating(
+      `/api/projects/${this.projectId}/vertical-text`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(request),
+      },
+    );
+    const body = (await response.json().catch(() => ({}))) as VerticalTextResult & {
+      message?: string;
+      error?: { message?: string };
+    };
+    if (!response.ok) {
+      throw new Error(
+        body.message ?? body.error?.message ?? `竖排文字转换失败（HTTP ${response.status}）`,
+      );
+    }
+    this.revision = body.revision;
+    return body;
+  }
+
+  async verticalTextPreview(request: VerticalTextRequest): Promise<VerticalTextResult> {
+    if (!this.projectId) throw new Error('未选择项目');
+    const response = await this.fetchMutating(
+      `/api/projects/${this.projectId}/vertical-text/preview`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(request),
+      },
+    );
+    const body = (await response.json().catch(() => ({}))) as VerticalTextResult & {
+      message?: string;
+      error?: { message?: string };
+    };
+    if (!response.ok) {
+      throw new Error(
+        body.message ?? body.error?.message ?? `竖排预览失败（HTTP ${response.status}）`,
+      );
+    }
+    return body;
   }
 
   async listOperations(afterRevision = 0): Promise<OperationEntry[]> {

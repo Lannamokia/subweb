@@ -7,7 +7,7 @@
  *
  * 真实后端由 services/remote/remoteBackend.ts 实现，services/service.ts 负责选择。
  */
-import type { MediaVersion, OperationEntry, PresenceUser, ProjectSnapshot } from '../../types';
+import type { MediaVersion, OperationEntry, PresenceUser, ProjectSnapshot, SubtitleLine } from '../../types';
 import { generateAss, parseAssPreview } from '../../utils/ass';
 import { uuid } from '../../utils/time';
 import {
@@ -18,6 +18,8 @@ import {
   type Mutation,
   type RealtimeHandle,
   type RealtimeHandlers,
+  type VerticalTextRequest,
+  type VerticalTextResult,
 } from '../api';
 import { applyMutation, recomputeSpeakerCounts, type MutableState } from '../mutations';
 import { createDemoSnapshot } from './demoProject';
@@ -315,6 +317,192 @@ export class MockBackend implements EditorService {
       mutations: structuredClone(mutations),
     });
     return { ok: true, revision: this.revision };
+  }
+
+  async verticalText(request: VerticalTextRequest): Promise<VerticalTextResult> {
+    const result = this.buildVertical(request, true);
+    const forward: Mutation[] = [];
+    const generatedBySource = result.generatedBySource;
+    const source = this.state.lines.filter((line) => request.lineIds.includes(line.id));
+    for (const line of source) {
+      forward.push({
+        kind: 'insert-lines',
+        afterId: line.id,
+        lines: generatedBySource[line.id] ?? [],
+      });
+    }
+    forward.push({ kind: 'delete-lines', lines: source });
+    const applied = await this.apply(forward, {
+      userId: SELF_USER.id,
+      userName: SELF_USER.name,
+      isUndo: false,
+      operationId: request.operationId ?? uuid(),
+      summary: `竖排文字（${source.length} 行 → ${result.generatedLines.length} 行）`,
+    });
+    if (!applied.ok) throw new Error('竖排文字转换失败');
+    return { ...result, revision: applied.revision };
+  }
+
+  async verticalTextPreview(request: VerticalTextRequest): Promise<VerticalTextResult> {
+    return this.buildVertical(request, false);
+  }
+
+  private buildVertical(request: VerticalTextRequest, apply: boolean): VerticalTextResult {
+    if (request.mode === 'drawing') {
+      throw new Error('mock 演示模式不支持强制 drawing；请使用 remote 后端');
+    }
+    const ids = request.lineIds;
+    if (!ids.length || new Set(ids).size !== ids.length) {
+      throw new Error('请选择不重复的字幕行');
+    }
+    if (apply) {
+      if (request.baseRevision !== this.revision) {
+        throw new Error('项目已被更新，请刷新后重试');
+      }
+      if (!request.expectedVersions) throw new Error('缺少 expectedVersions');
+    }
+    const source = this.state.lines.filter((line) => ids.includes(line.id));
+    if (source.length !== ids.length) throw new Error('选择集中包含不存在的行');
+    if (apply) {
+      for (const line of source) {
+        if (request.expectedVersions?.[line.id] !== line.version) {
+          throw new Error(`第 ${line.id} 行已被修改，请刷新后重试`);
+        }
+      }
+    }
+    const playResX = Number(this.state.meta.scriptInfo.PlayResX ?? 384);
+    const playResY = Number(this.state.meta.scriptInfo.PlayResY ?? 288);
+    const now = Date.now();
+    const generatedBySource: Record<string, SubtitleLine[]> = {};
+    const generated: SubtitleLine[] = [];
+    const blockCenters: Record<string, { x: number; y: number }> = {};
+    const warnings: string[] = [
+      'mock 演示模式使用基础字符拆分，未执行 rustybuzz shaping；完整 shaping 请使用 remote 后端',
+    ];
+    const spacing = Number.isFinite(request.spacingRatio) ? request.spacingRatio : 0;
+    const clampSpacing = Math.min(2, Math.max(-1, spacing));
+
+    for (const line of source) {
+      const style = this.state.styles.find((item) => item.name === line.style);
+      if (!style) throw new Error(`样式「${line.style}」不存在`);
+      const plain = line.text.replace(/\{[^}]*\}/g, '');
+      const columns = plain
+        .split(/\\N|\\n/)
+        .map((column) => column.replace(/\\h/g, ' '))
+        .filter((column) => column.length > 0);
+      if (!columns.length) throw new Error(`第 ${line.id} 行没有可转换文本`);
+      const cell = Math.max(1, style.fontsize);
+      const gap = clampSpacing * cell;
+      const pitch = cell + gap;
+      const columnStep = cell * 1.5;
+      const maxRows = Math.max(...columns.map((column) => Array.from(column).length));
+      const blockW = columns.length * cell + (columns.length - 1) * cell * 0.5;
+      const blockH = maxRows * cell + (maxRows - 1) * gap;
+      const marginL = line.marginL > 0 ? line.marginL : style.marginL;
+      const marginR = line.marginR > 0 ? line.marginR : style.marginR;
+      const marginV = line.marginV > 0 ? line.marginV : style.marginV;
+      const an = /\\an([1-9])/.exec(line.text)?.[1];
+      const align = request.alignment ?? (an ? Number(an) : style.alignment);
+      const pos = /\\pos\(\s*([-\d.]+)\s*,\s*([-\d.]+)\s*\)/.exec(line.text);
+      const move = /\\move\(\s*([-\d.]+)\s*,\s*([-\d.]+)\s*,\s*([-\d.]+)\s*,\s*([-\d.]+)/.exec(
+        line.text,
+      );
+      const anchored = (ax: number, ay: number): { left: number; top: number } => ({
+        left:
+          align % 3 === 1 ? ax : align % 3 === 2 ? ax - blockW / 2 : ax - blockW,
+        top:
+          Math.ceil(align / 3) === 3
+            ? ay
+            : Math.ceil(align / 3) === 2
+              ? ay - blockH / 2
+              : ay - blockH,
+      });
+      let start: { left: number; top: number };
+      let end: { left: number; top: number };
+      if (move) {
+        start = anchored(Number(move[1]), Number(move[2]));
+        end = anchored(Number(move[3]), Number(move[4]));
+      } else if (pos) {
+        start = anchored(Number(pos[1]), Number(pos[2]));
+        end = { ...start };
+      } else {
+        const left =
+          align % 3 === 1
+            ? marginL
+            : align % 3 === 2
+              ? (marginL + playResX - marginR) / 2 - blockW / 2
+              : playResX - marginR - blockW;
+        const top =
+          Math.ceil(align / 3) === 3
+            ? marginV
+            : Math.ceil(align / 3) === 2
+              ? playResY / 2 - blockH / 2
+              : playResY - marginV - blockH;
+        start = { left, top };
+        end = { left, top };
+      }
+      const blockCenterX = start.left + blockW / 2;
+      const blockCenterY = start.top + blockH / 2;
+      if (request.centerX !== undefined) {
+        const dx = request.centerX - blockCenterX;
+        start.left += dx;
+        end.left += dx;
+      }
+      if (request.centerY !== undefined) {
+        const dy = request.centerY - blockCenterY;
+        start.top += dy;
+        end.top += dy;
+      }
+      if (
+        (request.centerX !== undefined && (request.centerX < 0 || request.centerX > playResX)) ||
+        (request.centerY !== undefined && (request.centerY < 0 || request.centerY > playResY))
+      ) {
+        warnings.push('整块中心超出 PlayRes 范围；已按输入保留，可能被画面裁切');
+      }
+      if (
+        start.left < 0 ||
+        start.top < 0 ||
+        start.left + blockW > playResX ||
+        start.top + blockH > playResY
+      ) {
+        warnings.push('竖排块边界超出画面；未自动裁切');
+      }
+      blockCenters[line.id] = {
+        x: start.left + blockW / 2,
+        y: start.top + blockH / 2,
+      };
+      columns.forEach((column, columnIndex) => {
+        Array.from(column).forEach((cluster, rowIndex) => {
+          const sx = start.left + columnIndex * columnStep + cell / 2;
+          const sy = start.top + rowIndex * pitch + cell / 2;
+          const ex = end.left + columnIndex * columnStep + cell / 2;
+          const ey = end.top + rowIndex * pitch + cell / 2;
+          const position = move
+            ? `\\move(${sx.toFixed(3)},${sy.toFixed(3)},${ex.toFixed(3)},${ey.toFixed(3)})`
+            : `\\pos(${sx.toFixed(3)},${sy.toFixed(3)})`;
+          const next: SubtitleLine = {
+            ...line,
+            id: uuid(),
+            text: `{\\an5${position}\\fn${style.fontname}\\fs${style.fontsize}\\b${style.bold ? 1 : 0}\\i${style.italic ? 1 : 0}}${cluster}`,
+            version: 1,
+            updatedBy: SELF_USER.name,
+            updatedAt: now,
+          };
+          (generatedBySource[line.id] ??= []).push(next);
+          generated.push(next);
+        });
+      });
+    }
+    return {
+      operationId: request.operationId ?? uuid(),
+      revision: this.revision,
+      generatedLines: generated,
+      generatedBySource,
+      warnings,
+      textUnits: generated.length,
+      drawingUnits: 0,
+      blockCenters,
+    };
   }
 
   async listOperations(afterRevision = 0): Promise<OperationEntry[]> {

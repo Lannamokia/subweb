@@ -735,6 +735,35 @@ export const commands: Command[] = [
     },
   },
   // —— 帮助 ——
+  // —— 自动化 ——
+  {
+    id: 'tools.verticalText',
+    label: '竖排文字…',
+    contexts: [],
+    menu: ['自动化'],
+    enabled: hasSelection,
+    run: () => {
+      void (async () => {
+        const editor = S();
+        try {
+          // Preview reads the server snapshot; persist pending text first and
+          // never open the dialog on a failed/timeout/still-dirty save.
+          await editor.flushAndSettle();
+          const after = S();
+          if (after.saveState !== 'saved' || after.conflicts.length > 0) {
+            after.toast('error', '文本尚未保存，已取消打开竖排预览');
+            return;
+          }
+          useUiStore.getState().openDialog('verticalText');
+        } catch (error) {
+          S().toast(
+            'error',
+            error instanceof Error ? error.message : '保存文本失败，已取消打开竖排预览',
+          );
+        }
+      })();
+    },
+  },
   {
     id: 'help.about',
     label: '关于',

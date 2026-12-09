@@ -17,6 +17,7 @@ export type DialogKind =
   | 'hardware'
   | 'styles'
   | 'members'
+  | 'verticalText'
   | null;
 
 interface UiStore {

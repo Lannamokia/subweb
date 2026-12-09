@@ -205,6 +205,100 @@ test.describe('subweb 前端 E2E（mock 后端）', () => {
     await expectTime(setup.duration);
   });
 
+  test('自动化竖排文字：菜单、弹窗、warnings 与完成后选择生成行', async ({ page }) => {
+    await page.getByTestId('grid-row-0').click();
+    await page.getByRole('button', { name: '自动化', exact: true }).click();
+    await page.getByRole('button', { name: '竖排文字…' }).click();
+    const dialog = page.getByTestId('vertical-text-dialog');
+    await expect(dialog).toBeVisible();
+    await expect(page.getByTestId('vertical-submit')).toBeEnabled();
+    await expect(page.getByTestId('vertical-spacing')).toHaveValue('0');
+    await expect(
+      page.getByTestId('vertical-preview-frame').locator('canvas'),
+    ).toBeVisible({ timeout: 15000 });
+    await expect(page.getByTestId('vertical-video-note')).toContainText('mock 演示模式');
+    await expect(page.getByTestId('vertical-block-center')).toContainText(/X [\d.]+/, {
+      timeout: 10000,
+    });
+    const beforeState = await page.evaluate(() => {
+      const s = (window as unknown as WindowWithStore).__subwebEditorStore.getState();
+      return { lines: s.lines.length, revision: s.revision, undo: s.undoStack.length };
+    });
+
+    await page.getByTestId('vertical-alignment-7').click();
+    await page.getByTestId('vertical-center-x').fill('1500.5');
+    await page.getByTestId('vertical-center-y').fill('300.25');
+    await expect(page.getByTestId('vertical-block-center')).toContainText(
+      'X 1500.5 / Y 300.3',
+      { timeout: 10000 },
+    );
+    await page.getByTestId('vertical-spacing').fill('-0.25');
+    await expect(page.getByTestId('vertical-block-center')).toContainText(
+      'X 1500.5 / Y 300.3',
+      { timeout: 10000 },
+    );
+    const previewState = await page.evaluate(() => {
+      const s = (window as unknown as WindowWithStore).__subwebEditorStore.getState();
+      return { lines: s.lines.length, revision: s.revision, undo: s.undoStack.length };
+    });
+    expect(previewState).toEqual(beforeState);
+
+    const handle = page.getByTestId('vertical-position-handle');
+    const handleBox = await handle.boundingBox();
+    const frameBox = await page.getByTestId('vertical-preview-frame').boundingBox();
+    expect(handleBox).not.toBeNull();
+    expect(frameBox).not.toBeNull();
+    const xBeforeDrag = await page.getByTestId('vertical-center-x').inputValue();
+    await page.mouse.move(handleBox!.x + handleBox!.width / 2, handleBox!.y + handleBox!.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(
+      handleBox!.x + handleBox!.width / 2 + frameBox!.width * 0.05,
+      handleBox!.y + handleBox!.height / 2 + frameBox!.height * 0.05,
+      { steps: 4 },
+    );
+    await page.mouse.up();
+    await expect(page.getByTestId('vertical-center-x')).not.toHaveValue(xBeforeDrag);
+    const afterDragState = await page.evaluate(() => {
+      const s = (window as unknown as WindowWithStore).__subwebEditorStore.getState();
+      return { lines: s.lines.length, revision: s.revision, undo: s.undoStack.length };
+    });
+    expect(afterDragState).toEqual(beforeState);
+
+    const before = beforeState.lines;
+    await page.getByTestId('vertical-submit').click();
+    await expect(page.getByTestId('vertical-summary')).toBeVisible({ timeout: 10000 });
+    await expect(page.getByTestId('vertical-warnings')).toContainText('mock 演示模式');
+    const after = await page.evaluate(() => {
+      const s = (window as unknown as WindowWithStore).__subwebEditorStore.getState();
+      return {
+        lines: s.lines.length,
+        selected: s.selection.ids.length,
+        activeText:
+          s.lines.find((line) => line.id === s.selection.activeId)?.text ?? '',
+      };
+    });
+    expect(after.lines).toBeGreaterThan(before);
+    expect(after.selected).toBeGreaterThan(0);
+    expect(after.activeText).toContain('\\an5');
+    await page.getByTestId('vertical-done').click();
+    await expect(dialog).toBeHidden();
+  });
+
+  test('多选后右键已选行保留选择，菜单命令作用于完整选择集', async ({ page }) => {
+    const rows = page.locator('[data-testid^="grid-row-"]');
+    await rows.nth(0).click();
+    await rows.nth(2).click({ modifiers: ['Control'] });
+    await rows.nth(4).click({ modifiers: ['Shift'] });
+    await expect(page.getByText(/选中 3 行/)).toBeVisible();
+
+    await rows.nth(2).click({ button: 'right' });
+    await expect(page.getByText(/选中 3 行/)).toBeVisible();
+    const menu = page.getByTestId('context-menu');
+    await expect(menu).toBeVisible();
+    await menu.getByText('复制行', { exact: true }).click();
+    await expect(page.getByText('已复制 3 行')).toBeVisible();
+  });
+
   test('底部行右键菜单在视口内展开，末尾操作可滚动到达', async ({ page }) => {
     await page.setViewportSize({ width: 900, height: 600 });
     const rows = page.locator('[data-testid^="grid-row-"]');

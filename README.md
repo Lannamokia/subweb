@@ -640,8 +640,13 @@ SUBWEB_ADMIN_PASSWORD=test-pass-123 npm run e2e:remote
   不依赖视频解码。
 - GPU 实机边界见上：QSV normal/low_power、VAAPI、CPU 已实测，NVENC 仅验证失败探测；
   未测得功耗瓦数，不宣称节电比例；不同发行版 FFmpeg 的硬件编码器可用性可能不同。
-- 首版不做 Lua 自动化、卡拉 OK 逐字计时、可视化旋转/矢量裁剪、CRDT 同框逐字符合并；
-  菜单中未实现项保持禁用/隐藏。
+- 不做通用 Lua 自动化；自动化菜单提供“竖排文字…”（按 grapheme/shaping 拆分横排为竖排列，
+  支持项目字体与回退、行内样式/移动/淡入淡出，复杂 shaping 可自动转矢量并在结果中给出
+  warnings）。竖排块按源行有效 alignment/margin 或显式 `\pos/\move` 锚点整体定位，底部
+  对齐不会从 `marginV` 继续向下展开；弹窗提供独立 JASSUB/libass 只读预览、九宫格整块对齐、
+  可拖拽整块中心和 `centerX/centerY` 精确覆盖，并在 remote 模式以独立 HLS 视频作为真实
+  画面背景。仍不支持卡拉 OK 逐字计时、可视化旋转/矢量
+  裁剪、CRDT 同框逐字符合并；菜单中未实现项保持禁用/隐藏。
 - 水印只用于追责威慑，不阻止录屏、拍照或裁剪，也不是 DRM；裁剪需保留至少 44 个
   可观测设备像素 bit，更低碎片、大面积遮挡或极端重编码可能使隐写码字无法恢复。
   审计与 token 解码均依赖服务端数据库和 `SECRET_KEY`。

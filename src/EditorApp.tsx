@@ -36,6 +36,7 @@ import {
 } from './components/Dialogs';
 import { EditHistoryDialog } from './components/EditHistoryDialog';
 import { StylesDialog } from './components/StylesDialog';
+import { VerticalTextDialog } from './components/VerticalTextDialog';
 import { MembersDialog } from './components/MembersDialog';
 import { GlobalSettingsPage } from './components/GlobalSettingsPage';
 import { useEditorStore } from './store/editorStore';
@@ -296,6 +297,7 @@ export function EditorApp() {
       {dialog === 'security' && <ProjectSecurityDialog />}
       {dialog === 'hardware' && <HardwareDialog />}
       {dialog === 'styles' && <StylesDialog />}
+      {dialog === 'verticalText' && <VerticalTextDialog />}
       {dialog === 'members' && <MembersDialog />}
       {globalSettings && <GlobalSettingsPage />}
     </div>
