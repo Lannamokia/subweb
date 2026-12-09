@@ -65,6 +65,7 @@ pub(crate) async fn replace(
         }],
         meta: None,
         strict_versions: false,
+        expected_versions: std::collections::BTreeMap::new(),
     };
     let applied = apply_and_notify(&state, &user, &project_id, request)
         .await
@@ -104,6 +105,7 @@ pub(crate) async fn defaults(
         }],
         meta: None,
         strict_versions: false,
+        expected_versions: std::collections::BTreeMap::new(),
     };
     let applied = apply_and_notify(&state, &user, &project_id, request)
         .await

@@ -557,6 +557,9 @@ pub struct ApplyRequest {
     /// Internal: enforce stricter current-state checks (single-step revert).
     #[serde(default, skip_serializing)]
     pub strict_versions: bool,
+    /// Expected source line versions (used by derived operations such as vertical text).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub expected_versions: BTreeMap<String, i64>,
 }
 
 /// Client-provided operation metadata.

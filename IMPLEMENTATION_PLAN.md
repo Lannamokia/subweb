@@ -15,7 +15,7 @@
 - 多人 presence（在线状态）、行级编辑提示、乐观并发控制、断线恢复和操作审计。
 - 单镜像 CPU 快速部署；外部数据库和 GPU 通过环境变量、设备及容器运行时接入。
 
-首版不做完整 Aegisub 功能移植。Lua 自动化、卡拉 OK 逐字计时、可视化旋转/矢量裁剪、完整排版工具箱、时间码后处理、拼写检查等列为后续功能。菜单中未实现的项目应隐藏或明确禁用，不允许出现无响应按钮。
+首版不做完整 Aegisub 功能移植。通用 Lua 自动化、卡拉 OK 逐字计时、可视化旋转/矢量裁剪、完整排版工具箱、时间码后处理、拼写检查等列为后续功能。自动化菜单已提供“竖排文字…”（grapheme/shaping 拆分、项目字体回退、行内标签保留、复杂 shaping 可转矢量并给出 warnings）；菜单中未实现的项目应隐藏或明确禁用，不允许出现无响应按钮。
 
 ## 2. 默认假设（执行时按此实现，产品负责人可后续调整）
 
@@ -334,6 +334,7 @@ REST 统一错误格式、请求 ID 和权限校验，至少包括：
 
 ### 自动化
 
+- 自动化菜单提供“竖排文字…”：按 Unicode grapheme 与 rustybuzz shaping 拆分横排为竖排列，读取项目字体及 bold/italic 变体并做覆盖回退，保留行内样式/移动/淡入淡出/clip 标签；复杂 shaping 可自动转 per-cluster 矢量并在结果中给出 warnings。两遍块布局先计算列/块尺寸，再按源行 alignment/margin 或 `\pos/\move` 锚点整体放入 PlayRes；底部对齐不越出 `marginV`，多列不越出左右边距，极端长块只 warning 不裁切。弹窗通过只读 preview 端点 + 独立 JASSUB 画布实时预览，支持九宫格、可拖拽整块中心和 `centerX/centerY` 精确覆盖；remote 模式使用与主播放器相同 asset/cacheKey 的独立 HLS `<video>` 作为真实背景，按实际视频尺寸刷新 JASSUB 布局，并可拖动时间检查源行真实画面。源行仍保留在历史/撤销中，转换作为一次原子操作提交。卡拉 OK、`\org`、几何 `\t`、源矢量绘图和 color-only emoji 明确拒绝并整体失败，不做部分写入。
 - Rust 严格质量门槛：`cargo fmt --all -- --check`、全 workspace/target/feature 的 `cargo check` 和 `cargo test`（`RUSTFLAGS="-D warnings"`）、Clippy `-D warnings`、rustdoc `-D warnings` 全部通过；测试输出和发布构建也不得保留项目代码警告。
 - ASS 单元测试：动态 Format、Text 逗号、时间舍入、样式、Actor、Comment、未知区段、附件和语义往返。
 - API 测试：角色权限、样式配置、空轴复制字段、Speaker 合并、操作幂等和版本冲突。

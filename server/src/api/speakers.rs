@@ -84,6 +84,7 @@ pub(crate) async fn create(
         }],
         meta: None,
         strict_versions: false,
+        expected_versions: std::collections::BTreeMap::new(),
     };
     let applied = apply_and_notify(&state, &user, &project_id, request)
         .await
@@ -119,6 +120,7 @@ pub(crate) async fn update(
         }],
         meta: None,
         strict_versions: false,
+        expected_versions: std::collections::BTreeMap::new(),
     };
     let applied = apply_and_notify(&state, &user, &project_id, request)
         .await
@@ -160,6 +162,7 @@ pub(crate) async fn delete(
         }],
         meta: None,
         strict_versions: false,
+        expected_versions: std::collections::BTreeMap::new(),
     };
     let applied = apply_and_notify(&state, &user, &project_id, request)
         .await
@@ -200,6 +203,7 @@ pub(crate) async fn merge(
         }],
         meta: None,
         strict_versions: false,
+        expected_versions: std::collections::BTreeMap::new(),
     };
     let applied = apply_and_notify(&state, &user, &project_id, request)
         .await

@@ -297,6 +297,18 @@ async fn apply_inner(
         .map(|line| (line.id.clone(), line.clone()))
         .collect();
     let mut conflicts = Vec::new();
+    for (line_id, expected) in &request.expected_versions {
+        let Some(current) = index.get(line_id) else {
+            return Err(AppError::Invalid(format!("line {line_id} does not exist")).into());
+        };
+        if current.version != *expected {
+            conflicts.push(ApplyConflict {
+                line_id: line_id.clone(),
+                server_line: current.clone(),
+                attempted_patch: LinePatch::default(),
+            });
+        }
+    }
     for mutation in &request.mutations {
         match mutation {
             Mutation::UpdateLines { updates } => {
@@ -1659,6 +1671,7 @@ pub async fn revert(
             inverse_mutations: None,
         }),
         strict_versions: true,
+        expected_versions: std::collections::BTreeMap::new(),
     };
     apply_and_notify(state, user, project_id, request).await
 }

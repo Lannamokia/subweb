@@ -105,6 +105,7 @@ pub(crate) async fn create(
         }],
         meta: None,
         strict_versions: false,
+        expected_versions: std::collections::BTreeMap::new(),
     };
     let applied = apply_and_notify(&state, &user, &project_id, request)
         .await
@@ -153,6 +154,7 @@ pub(crate) async fn update(
         }],
         meta: None,
         strict_versions: false,
+        expected_versions: std::collections::BTreeMap::new(),
     };
     let applied = apply_and_notify(&state, &user, &project_id, request)
         .await
@@ -195,6 +197,7 @@ pub(crate) async fn delete(
         mutations: vec![Mutation::DeleteLines { lines: vec![line] }],
         meta: None,
         strict_versions: false,
+        expected_versions: std::collections::BTreeMap::new(),
     };
     let applied = apply_and_notify(&state, &user, &project_id, request)
         .await
@@ -229,6 +232,7 @@ pub(crate) async fn batch(
         mutations: body.mutations,
         meta: None,
         strict_versions: false,
+        expected_versions: std::collections::BTreeMap::new(),
     };
     let applied = apply_and_notify(&state, &user, &project_id, request)
         .await
@@ -309,6 +313,7 @@ pub(crate) async fn duplicate_empty(
         }],
         meta: None,
         strict_versions: false,
+        expected_versions: std::collections::BTreeMap::new(),
     };
     let applied = apply_and_notify(&state, &user, &project_id, request)
         .await

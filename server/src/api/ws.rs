@@ -158,6 +158,7 @@ async fn handle_client_message(
                 mutations,
                 meta: None,
                 strict_versions: false,
+                expected_versions: std::collections::BTreeMap::new(),
             };
             match apply_and_notify(state, user, project_id, request).await {
                 Ok(applied) => {

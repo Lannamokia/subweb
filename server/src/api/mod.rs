@@ -15,6 +15,7 @@ pub mod storage;
 pub mod styles;
 pub mod uploads;
 pub mod users;
+pub mod vertical_text;
 pub mod ws;
 
 use std::fmt::Write as _;
@@ -151,6 +152,14 @@ pub fn router(state: &AppState) -> Router {
         .route(
             "/projects/{project_id}/members/{user_id}",
             axum::routing::patch(projects::patch_member).delete(projects::remove_member),
+        )
+        .route(
+            "/projects/{project_id}/vertical-text",
+            post(vertical_text::create),
+        )
+        .route(
+            "/projects/{project_id}/vertical-text/preview",
+            post(vertical_text::preview),
         )
         .route(
             "/projects/{project_id}/operations",

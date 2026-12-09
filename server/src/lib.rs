@@ -15,6 +15,7 @@ pub mod realtime;
 pub mod service;
 pub mod state;
 pub mod storage;
+pub mod vertical;
 pub mod worker;
 
 use std::sync::Arc;

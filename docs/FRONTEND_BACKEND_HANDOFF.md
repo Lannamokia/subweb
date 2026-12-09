@@ -384,3 +384,17 @@ Worker 完成旧任务不会改写 active。删除本地版本先 quarantine 目
 - 自动化：`hardware.rs`、`font_zip.rs`、`history.rs`、`users_search.rs`、
   `object_storage.rs`（MinIO 真实 S3）、`storage-s3.spec.ts`（真实浏览器直传/播放）以及
   四库迁移矩阵覆盖上述契约。完整边界见 README 与 `docs/WATERMARK_AUDIT.md`。
+- 竖排文字：`POST /api/projects/{id}/vertical-text`（editor/owner + CSRF）接收
+  `{operationId,lineIds,expectedVersions,baseRevision,spacingRatio,mode,allowMissingGlyphs,alignment?,centerX?,centerY?}`，
+  在服务端完成 grapheme/shaping/字体回退、两遍块布局与行内标签转换，作为一次原子 operation
+  写入，响应 `{operationId,revision,generatedLines,generatedBySource,warnings,textUnits,drawingUnits,blockCenters}`，
+  并通过 WebSocket 广播；任一行不安全或版本冲突时整体失败，不部分写入。上限为 200 个源行、
+  20,000 个生成行、200,000 个输入字符，`spacingRatio` -1–2，缺省 0（负值压缩列内字距）；`mode` 为 `auto|text|drawing`。
+  `alignment` 为可选 1–9 整块对齐（省略时每行跟随原 alignment），`centerX/centerY` 为可选
+  整块中心精确覆盖（PlayRes 浮点；越界保留并 warning，不静默 clamp）。`\move` 起点块中心
+  按 centerX/centerY，终点保持原 move 的相对平移。
+- 竖排预览：`POST /api/projects/{id}/vertical-text/preview`（editor/owner + CSRF）使用与
+  apply 完全相同的计算路径，但不写 DB、operation、历史、审计或 WebSocket；响应字段与 apply
+  相同，`revision` 保持当前值，`operationId` 可以是随机/临时值。预览仍校验行存在、字体、
+  标签与显式版本；不写项目状态。前端打开弹窗前会先 `flushAndSettle()` 落盘防抖文本，失败或
+  仍为 dirty 时不打开；预览请求本身仍是只读的。
