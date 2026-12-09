@@ -22,6 +22,20 @@ import { getKeyframesSync } from '../store/commands';
 import { computeRulerScale } from '../utils/ruler';
 import { WAVEFORM_TILE_MS, WaveformProvider } from '../media/waveform';
 import { ICY_BLUE_PALETTE, resampleSpectrumColumn } from '../media/spectrumRender';
+import {
+  ACTIVE_BOUNDARY_WIDTH,
+  ACTIVE_END_COLOR,
+  ACTIVE_START_COLOR,
+  BOUNDARY_END_COLOR,
+  BOUNDARY_START_COLOR,
+  BOUNDARY_WIDTH,
+  RANGE_FILL_NORMAL,
+  RANGE_FILL_SELECTED,
+  buildSubtitleRangeLayers,
+  paintBoundaryLines,
+  paintRangeBands,
+  uniqueBoundaryTimes,
+} from './spectrumRanges';
 
 export const RULER_H = 18;
 
@@ -583,17 +597,24 @@ function drawBase(
     drawSpectrumTiles(ctx, w, h, manifest, loaded, pending, intensity, onTileReady);
   }
 
-  // 其他字幕行弱化显示
-  for (const l of store.lines) {
-    if (l.comment || l.id === store.selection.activeId) continue;
-    const x1 = ((l.startMs - offsetMs) / 1000) * pxPerSec;
-    const x2 = ((l.endMs - offsetMs) / 1000) * pxPerSec;
-    if (x2 < 0 || x1 > w) continue;
-    ctx.fillStyle = store.selection.ids.includes(l.id)
-      ? 'rgba(120, 170, 255, 0.18)'
-      : 'rgba(120, 120, 170, 0.10)';
-    ctx.fillRect(x1, RULER_H, x2 - x1, h - RULER_H);
-  }
+  // All non-active subtitle ranges get a blue-gray mask. Ranges are merged and
+  // selected ranges are subtracted so duplicate/paired/overlapping rows cannot
+  // repeatedly stack alpha. The active row keeps the orange spectrum/waveform
+  // treatment below and is intentionally excluded from these masks.
+  const geometry = {
+    offsetMs,
+    pxPerMs: pxPerSec / 1000,
+    width: w,
+    top: RULER_H,
+    height: h - RULER_H,
+  };
+  const rangeLayers = buildSubtitleRangeLayers(
+    store.lines,
+    store.selection.activeId,
+    store.selection.ids,
+  );
+  paintRangeBands(ctx, rangeLayers.normal, RANGE_FILL_NORMAL, geometry);
+  paintRangeBands(ctx, rangeLayers.selected, RANGE_FILL_SELECTED, geometry);
 
   // 波形使用橙色蒙层；频谱已在瓦片绘制阶段转换为橙色，保留原始纹理。
   const active = store.lines.find((l) => l.id === store.selection.activeId);
@@ -804,38 +825,33 @@ function drawOverlay(canvas: HTMLCanvasElement, dpr: number, drag: DragState | n
   ctx.clearRect(0, 0, w, h);
 
   const active = store.lines.find((l) => l.id === store.selection.activeId);
-  // 每行均为起点红 / 终点蓝；活动行加粗。
-  for (const line of store.lines) {
-    if (line.comment || line.id === active?.id) continue;
-    const selected = store.selection.ids.includes(line.id);
-    ctx.lineWidth = selected ? 1.5 : 1;
-    for (const [time, color] of [
-      [line.startMs, selected ? 'rgba(255,45,45,0.8)' : 'rgba(255,45,45,0.45)'],
-      [line.endMs, selected ? 'rgba(56,132,255,0.85)' : 'rgba(56,132,255,0.5)'],
-    ] as const) {
-      const x = ((time - offsetMs) / 1000) * pxPerSec;
-      if (x < -1 || x > w + 1) continue;
-      ctx.strokeStyle = color;
-      ctx.beginPath();
-      ctx.moveTo(x, RULER_H);
-      ctx.lineTo(x, h);
-      ctx.stroke();
-    }
-  }
+  const geometry = {
+    offsetMs,
+    pxPerMs: pxPerSec / 1000,
+    width: w,
+    top: RULER_H,
+    height: h - RULER_H,
+  };
+  // Every valid non-active line has a bold red start and blue end line. Times are
+  // deduplicated so paired/overlapping rows do not darken or thicken the stroke.
+  const boundaries = uniqueBoundaryTimes(store.lines, active?.id ?? null);
+  paintBoundaryLines(
+    ctx,
+    boundaries.starts,
+    boundaries.ends,
+    { start: BOUNDARY_START_COLOR, end: BOUNDARY_END_COLOR },
+    BOUNDARY_WIDTH,
+    geometry,
+  );
   if (active) {
-    const x1 = ((active.startMs - offsetMs) / 1000) * pxPerSec;
-    const x2 = ((active.endMs - offsetMs) / 1000) * pxPerSec;
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = '#ff2d2d';
-    ctx.beginPath();
-    ctx.moveTo(x1, RULER_H);
-    ctx.lineTo(x1, h);
-    ctx.stroke();
-    ctx.strokeStyle = '#3884ff';
-    ctx.beginPath();
-    ctx.moveTo(x2, RULER_H);
-    ctx.lineTo(x2, h);
-    ctx.stroke();
+    paintBoundaryLines(
+      ctx,
+      [active.startMs],
+      [active.endMs],
+      { start: ACTIVE_START_COLOR, end: ACTIVE_END_COLOR },
+      ACTIVE_BOUNDARY_WIDTH,
+      geometry,
+    );
   }
 
   // 播放位置（白色虚线）

@@ -281,6 +281,78 @@ test.describe('音频视图交互（mock）', () => {
     await expect(page.getByTestId('view-spectrum')).toHaveClass(/active/);
   });
 
+  test('频谱/波形范围遮罩：非选中蓝灰、active 橙段、无字幕黑区可区分', async ({ page }) => {
+    await page.evaluate(() => {
+      type StoreApi = {
+        getState(): { media?: { durationMs: number } };
+        setState(partial: Record<string, unknown>): void;
+      };
+      const api = (window as unknown as { __subwebEditorStore: StoreApi }).__subwebEditorStore;
+      const base = {
+        comment: false,
+        layer: 0,
+        style: 'Default',
+        actor: '',
+        marginL: 0,
+        marginR: 0,
+        marginV: 0,
+        effect: '',
+        text: '',
+        version: 1,
+        updatedBy: 'e2e',
+        updatedAt: 1,
+      };
+      const lines = [
+        { ...base, id: 'e2e-active', startMs: 1000, endMs: 2000, text: 'active' },
+        { ...base, id: 'e2e-normal', startMs: 3000, endMs: 4000, text: 'normal' },
+      ];
+      api.setState({
+        lines,
+        selection: { ids: ['e2e-active'], activeId: 'e2e-active', anchorId: 'e2e-active' },
+        videoTimeMs: 0,
+        prefs: {
+          ...(api.getState() as unknown as { prefs: Record<string, unknown> }).prefs,
+          audioView: 'waveform',
+          offsetMs: 0,
+          pxPerSec: 60,
+        },
+      });
+    });
+    await page.getByTestId('view-waveform').click();
+    await expect(page.getByTestId('view-waveform')).toHaveClass(/active/);
+    // Wait for the canvas draw loop to consume the injected ranges.
+    await page.waitForTimeout(250);
+
+    const samples = await page.getByTestId('audio-canvas').evaluate((wrap) => {
+      const canvas = wrap.querySelector('canvas') as HTMLCanvasElement;
+      const ctx = canvas.getContext('2d')!;
+      const dpr = canvas.width / wrap.clientWidth;
+      const y = canvas.height - Math.round(8 * dpr);
+      const sample = (cssX: number) => {
+        const data = ctx.getImageData(Math.round(cssX * dpr), y, 1, 1).data;
+        return [data[0], data[1], data[2]];
+      };
+      return {
+        active: sample(90), // 1.5s at 60px/s
+        normal: sample(210), // 3.5s
+        blank: sample(330), // 5.5s (no line range)
+      };
+    });
+
+    const [ar, ag, ab] = samples.active;
+    const [nr, ng, nb] = samples.normal;
+    const [br, bg, bb] = samples.blank;
+    // Active orange overlay is strongest and warm.
+    expect(ar).toBeGreaterThan(40);
+    expect(ar).toBeGreaterThan(ag);
+    expect(ag).toBeGreaterThan(ab);
+    // Non-active range has a visible blue-gray fill, distinct from blank black.
+    expect(nr + ng + nb).toBeGreaterThan(15);
+    expect(nb).toBeGreaterThanOrEqual(nr);
+    expect(br + bg + bb).toBeLessThan(12);
+    expect(ar).toBeGreaterThan(nr);
+  });
+
   test('自适应刻度：缩放改变时刻度密度变化', async ({ page }) => {
     const rulerSample = () =>
       page.getByTestId('audio-canvas').evaluate((wrap) => {
