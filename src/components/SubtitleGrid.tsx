@@ -187,6 +187,7 @@ export function SubtitleGrid() {
                 data-line-id={line.id}
                 data-testid={`grid-row-${idx}`}
                 onMouseDown={(e) => {
+                  if (e.button !== 0) return;
                   if ((e.target as HTMLElement).tagName === 'INPUT') return;
                   clickLineAndSeek(line.id, {
                     ctrl: e.ctrlKey || e.metaKey,
@@ -196,7 +197,8 @@ export function SubtitleGrid() {
                 }}
                 onContextMenu={(e) => {
                   e.preventDefault();
-                  if (!selection.ids.includes(line.id)) {
+                  const current = useEditorStore.getState().selection;
+                  if (!current.ids.includes(line.id)) {
                     clickLineAndSeek(line.id, { ctrl: false, shift: false, alt: false });
                   }
                   setMenu({ x: e.clientX, y: e.clientY, lineId: line.id });

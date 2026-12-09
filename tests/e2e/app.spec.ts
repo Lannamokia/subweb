@@ -61,6 +61,21 @@ test.describe('subweb 前端 E2E（mock 后端）', () => {
     await expect(page.getByText(/选中 3 行/)).toBeVisible();
   });
 
+  test('多选后右键已选行保留选择，菜单命令作用于完整选择集', async ({ page }) => {
+    const rows = page.locator('[data-testid^="grid-row-"]');
+    await rows.nth(0).click();
+    await rows.nth(2).click({ modifiers: ['Control'] });
+    await rows.nth(4).click({ modifiers: ['Shift'] });
+    await expect(page.getByText(/选中 3 行/)).toBeVisible();
+
+    await rows.nth(2).click({ button: 'right' });
+    await expect(page.getByText(/选中 3 行/)).toBeVisible();
+    const menu = page.getByTestId('context-menu');
+    await expect(menu).toBeVisible();
+    await menu.getByText('复制行', { exact: true }).click();
+    await expect(page.getByText('已复制 3 行')).toBeVisible();
+  });
+
   test('底部行右键菜单在视口内展开，末尾操作可滚动到达', async ({ page }) => {
     await page.setViewportSize({ width: 900, height: 600 });
     const rows = page.locator('[data-testid^="grid-row-"]');

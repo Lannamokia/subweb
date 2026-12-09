@@ -55,6 +55,75 @@ describe('字幕表格组件', () => {
     expect(useEditorStore.getState().videoTimeMs).toBe(line.startMs);
   });
 
+  it('多选后右键已选非活动行：保留 ids/activeId/anchorId，不 seek', () => {
+    render(<SubtitleGrid />);
+    const s = () => useEditorStore.getState();
+    const [a, b, c] = s().lines;
+    useEditorStore.setState({
+      videoTimeMs: 123,
+      selection: { ids: [a.id, b.id, c.id], activeId: a.id, anchorId: a.id },
+    });
+
+    const row = screen.getByTestId('grid-row-1');
+    fireEvent.mouseDown(row, { button: 2 });
+    fireEvent.contextMenu(row);
+
+    expect(s().selection).toEqual({ ids: [a.id, b.id, c.id], activeId: a.id, anchorId: a.id });
+    expect(s().videoTimeMs).toBe(123);
+    expect(screen.getByTestId('context-menu')).toBeInTheDocument();
+  });
+
+  it('多选后右键活动行：选择与活动行完全不变，不 seek', () => {
+    render(<SubtitleGrid />);
+    const s = () => useEditorStore.getState();
+    const [a, b, c] = s().lines;
+    useEditorStore.setState({
+      videoTimeMs: 456,
+      selection: { ids: [a.id, b.id, c.id], activeId: b.id, anchorId: a.id },
+    });
+
+    const row = screen.getByTestId('grid-row-1');
+    fireEvent.mouseDown(row, { button: 2 });
+    fireEvent.contextMenu(row);
+
+    expect(s().selection).toEqual({ ids: [a.id, b.id, c.id], activeId: b.id, anchorId: a.id });
+    expect(s().videoTimeMs).toBe(456);
+  });
+
+  it('多选后右键未选行：切换为该行单选并定位', () => {
+    render(<SubtitleGrid />);
+    const s = () => useEditorStore.getState();
+    const [a, b, , d] = s().lines;
+    useEditorStore.setState({
+      videoTimeMs: 0,
+      selection: { ids: [a.id, b.id], activeId: a.id, anchorId: a.id },
+    });
+
+    const row = screen.getByTestId('grid-row-3');
+    fireEvent.mouseDown(row, { button: 2 });
+    fireEvent.contextMenu(row);
+
+    expect(s().selection).toEqual({ ids: [d.id], activeId: d.id, anchorId: d.id });
+    expect(s().videoTimeMs).toBe(d.startMs);
+  });
+
+  it('多选后右键已选行，菜单命令作用于完整选择集', () => {
+    render(<SubtitleGrid />);
+    const s = () => useEditorStore.getState();
+    const [a, b, c] = s().lines;
+    useEditorStore.setState({
+      selection: { ids: [a.id, b.id, c.id], activeId: a.id, anchorId: a.id },
+    });
+
+    const row = screen.getByTestId('grid-row-1');
+    fireEvent.mouseDown(row, { button: 2 });
+    fireEvent.contextMenu(row);
+    fireEvent.click(screen.getByText('复制行', { exact: true }));
+
+    expect(s().clipboard?.lines.map((line) => line.id)).toEqual([a.id, b.id, c.id]);
+    expect(s().toasts.at(-1)).toMatchObject({ kind: 'info', message: '已复制 3 行' });
+  });
+
   it('中外文同轴优先配对，缺少对应样式时回退到相同起止时间', () => {
     const state = useEditorStore.getState();
     const lines = state.lines.slice(0, 3).map((line, index) => ({
