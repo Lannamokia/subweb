@@ -571,7 +571,10 @@ async fn websocket_presence_ping_and_operation() {
     .await
     .expect("send operation");
     let mut acknowledged = false;
-    for _ in 0..4 {
+    let mut operation_patch_checked = false;
+    // Broadcast and ack are separate messages; presence/pong traffic may also be
+    // queued. Collect until both the ack and the operation broadcast are seen.
+    for _ in 0..8 {
         let message = tokio::time::timeout(std::time::Duration::from_secs(5), stream.next())
             .await
             .expect("ack timeout")
@@ -579,14 +582,50 @@ async fn websocket_presence_ping_and_operation() {
             .expect("ack frame");
         let value: Value =
             serde_json::from_str(message.to_text().expect("ack text")).expect("ack json");
-        if value["type"] == "operation-ack" {
-            assert_eq!(value["operationId"], operation_id);
-            assert_eq!(value["revision"], 2);
-            acknowledged = true;
+        match value["type"].as_str() {
+            Some("operation-ack") => {
+                assert_eq!(value["operationId"], operation_id);
+                assert_eq!(value["revision"], 2);
+                acknowledged = true;
+            }
+            Some("operation") => {
+                let update = value["mutations"]
+                    .as_array()
+                    .expect("mutations")
+                    .iter()
+                    .find(|mutation| mutation["kind"] == "update-lines")
+                    .and_then(|mutation| mutation["updates"].as_array())
+                    .and_then(|updates| updates.first())
+                    .expect("update-lines broadcast");
+                let patch = update["patch"].as_object().expect("patch object");
+                assert_eq!(patch.get("text"), Some(&json!("ws edit")));
+                for key in [
+                    "startMs", "endMs", "style", "actor", "comment", "layer", "marginL", "marginR",
+                    "marginV", "effect",
+                ] {
+                    assert!(
+                        !patch.contains_key(key),
+                        "patch leaked unmodified {key}: {patch:?}"
+                    );
+                }
+                assert_eq!(
+                    patch.len(),
+                    1,
+                    "patch must contain only the changed text field: {patch:?}"
+                );
+                operation_patch_checked = true;
+            }
+            _ => {}
+        }
+        if acknowledged && operation_patch_checked {
             break;
         }
     }
     assert!(acknowledged);
+    assert!(
+        operation_patch_checked,
+        "operation broadcast patch not received"
+    );
 
     drop(sink);
     app.state.shutdown.cancel();

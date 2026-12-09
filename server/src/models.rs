@@ -134,26 +134,37 @@ pub struct SubtitleLine {
 #[serde(rename_all = "camelCase", default)]
 pub struct LinePatch {
     /// Comment flag.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub comment: Option<bool>,
     /// Layer.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub layer: Option<i64>,
     /// Start ms.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub start_ms: Option<i64>,
     /// End ms.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub end_ms: Option<i64>,
     /// Style.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub style: Option<String>,
     /// Actor.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub actor: Option<String>,
     /// Left margin.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub margin_l: Option<i64>,
     /// Right margin.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub margin_r: Option<i64>,
     /// Vertical margin.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub margin_v: Option<i64>,
     /// Effect.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub effect: Option<String>,
     /// Text.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
 }
 
@@ -958,5 +969,33 @@ impl TranscodeProfile {
             estimated_total_mbps: total,
             warnings,
         }
+    }
+}
+
+#[cfg(test)]
+mod line_patch_serialization_tests {
+    use super::LinePatch;
+    use serde_json::json;
+
+    #[test]
+    fn serializes_present_false_zero_and_empty_values() {
+        let patch = LinePatch {
+            comment: Some(false),
+            layer: Some(0),
+            text: Some(String::new()),
+            ..LinePatch::default()
+        };
+        assert_eq!(
+            serde_json::to_value(&patch).expect("serialize patch"),
+            json!({ "comment": false, "layer": 0, "text": "" })
+        );
+    }
+
+    #[test]
+    fn omits_none_fields() {
+        assert_eq!(
+            serde_json::to_value(LinePatch::default()).expect("serialize patch"),
+            json!({})
+        );
     }
 }
