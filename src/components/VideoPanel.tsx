@@ -17,6 +17,7 @@ import { getRemoteBackend, isRemoteMode } from '../services/service';
 import { buildPreviewDocument } from '../utils/previewAss';
 import { mediaProgressText } from '../utils/media';
 import { Icon } from './Icon';
+import { PlaybackProgressBar } from './PlaybackProgressBar';
 
 interface QualityLevel {
   index: number;
@@ -425,6 +426,7 @@ export function VideoPanel({
           </>
         )}
       </div>
+      <PlaybackProgressBar />
       <div className="transport">
         <button
           className="tool-btn"

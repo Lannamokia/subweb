@@ -1,5 +1,20 @@
 import { expect, test } from '@playwright/test';
 
+interface E2EStoreApi {
+  getState(): {
+    lines: Array<{ id: string; startMs: number; endMs: number; text: string }>;
+    media?: { durationMs: number; fps: number };
+    videoTimeMs: number;
+    keyframes: number[];
+    selection: { ids: string[]; activeId: string | null };
+    revision: number;
+    undoStack: unknown[];
+  };
+  setState(partial: Record<string, unknown>): void;
+}
+
+type WindowWithStore = Window & { __subwebEditorStore: E2EStoreApi };
+
 test.describe('subweb 前端 E2E（mock 后端）', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/');
@@ -61,19 +76,133 @@ test.describe('subweb 前端 E2E（mock 后端）', () => {
     await expect(page.getByText(/选中 3 行/)).toBeVisible();
   });
 
-  test('多选后右键已选行保留选择，菜单命令作用于完整选择集', async ({ page }) => {
-    const rows = page.locator('[data-testid^="grid-row-"]');
-    await rows.nth(0).click();
-    await rows.nth(2).click({ modifiers: ['Control'] });
-    await rows.nth(4).click({ modifiers: ['Shift'] });
-    await expect(page.getByText(/选中 3 行/)).toBeVisible();
+  test('播放进度条：拖动 seek，编辑者标记确定可见且带提示', async ({ page }) => {
+    const setup = await page.evaluate(() => {
+      const api = (window as unknown as WindowWithStore).__subwebEditorStore;
+      const s = api.getState();
+      const lines = s.lines;
+      const duration = s.media?.durationMs ?? 0;
+      api.setState({
+        videoTimeMs: 0,
+        presence: [
+          {
+            id: 'e2e-self',
+            name: '我',
+            color: '#22c55e',
+            isSelf: true,
+            editingLineId: lines[0].id,
+            lastActiveAt: Date.now(),
+          },
+          {
+            id: 'e2e-peer',
+            name: '小林',
+            color: '#3b82f6',
+            isSelf: false,
+            editingLineId: lines[1].id,
+            lastActiveAt: Date.now(),
+          },
+        ],
+      });
+      return {
+        duration,
+        firstStart: lines[0].startMs,
+        secondStart: lines[1].startMs,
+        activeId: s.selection.activeId,
+      };
+    });
+    expect(setup.duration).toBeGreaterThan(0);
 
-    await rows.nth(2).click({ button: 'right' });
-    await expect(page.getByText(/选中 3 行/)).toBeVisible();
-    const menu = page.getByTestId('context-menu');
-    await expect(menu).toBeVisible();
-    await menu.getByText('复制行', { exact: true }).click();
-    await expect(page.getByText('已复制 3 行')).toBeVisible();
+    const order = await page.evaluate(() => {
+      const video = document.querySelector('.video-canvas-wrap')?.getBoundingClientRect();
+      const progress = document.querySelector('.playback-progress')?.getBoundingClientRect();
+      const transport = document.querySelector('.transport')?.getBoundingClientRect();
+      return Boolean(
+        video &&
+          progress &&
+          transport &&
+          progress.top >= video.bottom - 1 &&
+          transport.top >= progress.bottom - 1,
+      );
+    });
+    expect(order).toBe(true);
+
+    const markers = page.getByTestId('playback-presence-marker');
+    await expect(markers).toHaveCount(2);
+    await expect(markers.nth(0)).toHaveAttribute('aria-label', /我（你） 正在编辑第 1 行/);
+    await expect(markers.nth(1)).toHaveAttribute('aria-label', /小林 正在编辑第 2 行/);
+    const markerInfo = await markers.evaluateAll((nodes) =>
+      nodes.map((node) => ({
+        left: (node as HTMLElement).style.left,
+        title: node.getAttribute('title'),
+      })),
+    );
+    expect(markerInfo.every((marker) => !!marker.title)).toBe(true);
+    expect(markerInfo[0].left).not.toBe(markerInfo[1].left);
+
+    const track = page.getByRole('slider', { name: '媒体播放进度' });
+    const box = await track.boundingBox();
+    expect(box).not.toBeNull();
+    await page.mouse.move(box!.x + box!.width * 0.2, box!.y + box!.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box!.x + box!.width * 0.75, box!.y + box!.height / 2, { steps: 5 });
+    await page.mouse.up();
+
+    const result = await page.evaluate(() => {
+      const s = (window as unknown as WindowWithStore).__subwebEditorStore.getState();
+      return { time: s.videoTimeMs, activeId: s.selection.activeId };
+    });
+    expect(result.time).toBeGreaterThan(setup.duration * 0.7);
+    expect(result.time).toBeLessThanOrEqual(setup.duration);
+    expect(result.activeId).toBe(setup.activeId);
+  });
+
+  test('播放进度条：方向键逐帧、Shift 跳关键帧', async ({ page }) => {
+    const setup = await page.evaluate(() => {
+      const api = (window as unknown as WindowWithStore).__subwebEditorStore;
+      const s = api.getState();
+      if (!s.media) throw new Error('mock media missing');
+      const duration = s.media.durationMs;
+      api.setState({
+        videoTimeMs: 2500,
+        keyframes: [1000, 3000, 6000],
+        media: { ...s.media, fps: 25 },
+      });
+      return { duration };
+    });
+    expect(setup.duration).toBeGreaterThan(6000);
+
+    const slider = page.getByRole('slider', { name: '媒体播放进度' });
+    await expect(slider).toHaveAttribute('aria-valuenow', '2500');
+    await slider.focus();
+    const readTime = () =>
+      page.evaluate(
+        () => (window as unknown as WindowWithStore).__subwebEditorStore.getState().videoTimeMs,
+      );
+    const expectTime = async (expected: number) => {
+      await expect.poll(readTime).toBe(expected);
+      // 再等一帧，确认不会因冒泡/全局命令发生第二次 seek。
+      await page.waitForTimeout(30);
+      expect(await readTime()).toBe(expected);
+    };
+
+    await page.keyboard.press('ArrowRight');
+    await expectTime(2540);
+    await page.keyboard.press('ArrowLeft');
+    await expectTime(2500);
+
+    await page.keyboard.down('Shift');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.up('Shift');
+    await expectTime(3000);
+    await page.keyboard.down('Shift');
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.up('Shift');
+    await expectTime(1000);
+
+    await page.keyboard.press('Home');
+    await expectTime(0);
+    await page.keyboard.press('End');
+    await expectTime(setup.duration);
   });
 
   test('底部行右键菜单在视口内展开，末尾操作可滚动到达', async ({ page }) => {

@@ -143,10 +143,14 @@ export function EditorApp() {
           : { width: nextWidth, height: nextHeight },
       );
       const transport = workspace.querySelector('.transport');
+      const progress = workspace.querySelector('.playback-progress');
       const speaker = workspace.querySelector('.speaker-strip');
       observe(transport);
+      observe(progress);
       observe(speaker);
-      const transportHeight = transport?.getBoundingClientRect().height ?? 0;
+      const transportHeight =
+        (transport?.getBoundingClientRect().height ?? 0) +
+        (progress?.getBoundingClientRect().height ?? 0);
       const speakerHeight = speaker?.getBoundingClientRect().height ?? 0;
       setChromeSize((previous) =>
         Math.abs(previous.transport - transportHeight) < 0.5 &&

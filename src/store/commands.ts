@@ -8,6 +8,7 @@ import { playback } from '../media/playback';
 import { clickLineAndSeek } from '../media/lineNavigation';
 import { isRemoteMode } from '../services/service';
 import { getEditorService } from '../services/service';
+import { findNearestKeyframe } from '../utils/keyframes';
 import { useEditorStore } from './editorStore';
 import { useSessionStore } from './sessionStore';
 import { useThemeStore } from './themeStore';
@@ -56,18 +57,6 @@ export function getKeyframesSync(): number[] {
 /** 切换项目/退出登录时清空关键帧缓存，避免串项目 */
 export function clearKeyframes(): void {
   useEditorStore.setState({ keyframes: [] });
-}
-
-function nearestKeyframe(timeMs: number, direction: -1 | 1): number | null {
-  const keyframes = getKeyframesSync();
-  if (!keyframes.length) return null;
-  if (direction === 1) {
-    return keyframes.find((k) => k > timeMs + 1) ?? null;
-  }
-  for (let i = keyframes.length - 1; i >= 0; i--) {
-    if (keyframes[i] < timeMs - 1) return keyframes[i];
-  }
-  return null;
 }
 
 function seekBoundary(direction: -1 | 1): void {
@@ -469,7 +458,7 @@ export const commands: Command[] = [
     keys: ['Shift+ArrowLeft'],
     menu: ['视频'],
     run: () => {
-      const k = nearestKeyframe(S().videoTimeMs, -1);
+      const k = findNearestKeyframe(getKeyframesSync(), S().videoTimeMs, -1);
       if (k !== null) playback.seek(k);
     },
   },
@@ -480,7 +469,7 @@ export const commands: Command[] = [
     keys: ['Shift+ArrowRight'],
     menu: ['视频'],
     run: () => {
-      const k = nearestKeyframe(S().videoTimeMs, 1);
+      const k = findNearestKeyframe(getKeyframesSync(), S().videoTimeMs, 1);
       if (k !== null) playback.seek(k);
     },
   },
