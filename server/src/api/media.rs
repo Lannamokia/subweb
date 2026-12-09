@@ -201,7 +201,7 @@ pub(crate) async fn upload(
     let final_path = state.config.media_dir().join(&relative);
     tokio::fs::rename(&temp_path, &final_path).await?;
     let now = now_ms();
-    let mut tx = state.db.pool.begin().await?;
+    let mut tx = state.db.begin_write().await?;
     if let Err(error) = crate::db_query!(
         "INSERT INTO media_assets (id, project_id, kind, original_name, path, storage_backend, \
          object_key, transcoder_backend, duration_ms, width, height, fps, tracks, state, progress, \
@@ -504,7 +504,7 @@ pub(crate) async fn activate_version(
         ));
     }
     let now = now_ms();
-    let mut tx = state.db.pool.begin().await?;
+    let mut tx = state.db.begin_write().await?;
     crate::db_query!("UPDATE projects SET revision = revision WHERE id = ?")
         .bind(&project_id)
         .execute(&mut *tx)
@@ -631,7 +631,7 @@ pub(crate) async fn delete_version(
         ));
     }
 
-    let mut tx = state.db.pool.begin().await?;
+    let mut tx = state.db.begin_write().await?;
     // Serialize activation and deletion for this project across all databases.
     crate::db_query!("UPDATE projects SET revision = revision WHERE id = ?")
         .bind(&project_id)

@@ -1,9 +1,12 @@
 //! `SQLx` pool setup and per-database migrations.
 
+use std::future::Future;
 use std::str::FromStr;
 use std::time::Duration;
 
+use sqlx::Any;
 use sqlx::AnyPool;
+use sqlx::Transaction;
 use sqlx::any::AnyPoolOptions;
 
 use crate::config::{AppConfig, sqlite_file_path};
@@ -116,6 +119,26 @@ impl Db {
         }
     }
 
+    /// Begin a transaction that will write.
+    ///
+    /// SQLite starts transactions with a deferred `BEGIN`. A transaction that
+    /// reads before it writes can then fail immediately with `SQLITE_BUSY` or
+    /// `SQLITE_BUSY_SNAPSHOT` when another connection commits in between, and
+    /// neither failure is covered by `busy_timeout`. `BEGIN IMMEDIATE` takes
+    /// the write lock up front, so contention reaches the busy handler and
+    /// waits instead of failing.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the transaction cannot be started.
+    pub async fn begin_write(&self) -> Result<Transaction<'static, Any>, AppError> {
+        if self.kind == DbKind::Sqlite {
+            Ok(self.pool.begin_with(SQLITE_BEGIN_IMMEDIATE).await?)
+        } else {
+            Ok(self.pool.begin().await?)
+        }
+    }
+
     /// Verify the database answers a trivial query.
     ///
     /// # Errors
@@ -124,6 +147,45 @@ impl Db {
     pub async fn ping(&self) -> Result<(), AppError> {
         sqlx::query("SELECT 1").execute(&self.pool).await?;
         Ok(())
+    }
+}
+
+/// SQLite statement that acquires the write lock when the transaction starts.
+const SQLITE_BEGIN_IMMEDIATE: &str = "BEGIN IMMEDIATE";
+
+/// Attempts for a write transaction that reports a busy database.
+const BUSY_ATTEMPTS: u32 = 4;
+
+/// Retry a database operation that failed because the database was busy.
+///
+/// SQLite rejects conflicting write transactions immediately instead of
+/// consulting `busy_timeout`, so the whole transaction is replayed with a
+/// short backoff.
+///
+/// # Errors
+///
+/// Returns the last error when the operation keeps failing or the error is not
+/// classified as busy.
+pub async fn retry_busy<T, E, F, Fut>(
+    mut operation: F,
+    is_busy: impl Fn(&E) -> bool,
+) -> Result<T, E>
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = Result<T, E>>,
+{
+    let mut attempt = 1_u32;
+    loop {
+        match operation().await {
+            Ok(value) => return Ok(value),
+            Err(error) => {
+                if attempt >= BUSY_ATTEMPTS || !is_busy(&error) {
+                    return Err(error);
+                }
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(5) * attempt).await;
+        attempt += 1;
     }
 }
 

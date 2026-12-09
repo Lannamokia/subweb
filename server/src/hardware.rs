@@ -73,7 +73,7 @@ pub async fn save_settings(
     qsv_low_power: QsvLowPower,
 ) -> Result<(), AppError> {
     let now = now_ms();
-    let mut tx = state.db.pool.begin().await?;
+    let mut tx = state.db.begin_write().await?;
     for (key, value) in [
         ("transcoder.backend", backend.as_str()),
         ("transcoder.qsv_low_power", qsv_low_power.as_str()),
@@ -272,7 +272,7 @@ pub async fn probe_all(state: &AppState) -> Result<HardwareStatus, AppError> {
         results.push((backend, encoder, available, low_power, detail));
     }
     let now = now_ms();
-    let mut tx = state.db.pool.begin().await?;
+    let mut tx = state.db.begin_write().await?;
     for (backend, encoder, available, low_power, detail) in &results {
         crate::db_query!("DELETE FROM hardware_probes WHERE backend = ?")
             .bind(backend)

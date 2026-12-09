@@ -203,7 +203,10 @@ pub async fn upload(
     let original_name = display_name(filename);
     let storage_name = format!("{}.{}", Uuid::new_v4(), parsed.kind.as_str());
     let now = now_ms();
-    let mut tx = state.db.pool.begin().await?;
+    // A busy begin is transient and happens before anything is written, so it
+    // is safe to retry; once `BEGIN IMMEDIATE` holds the write lock, later
+    // statements cannot lose a race with another writer.
+    let mut tx = crate::db::retry_busy(|| state.db.begin_write(), AppError::is_busy).await?;
     let count: i64 =
         crate::db_query_scalar!("SELECT COUNT(*) FROM project_fonts WHERE project_id = ?",)
             .bind(project_id)

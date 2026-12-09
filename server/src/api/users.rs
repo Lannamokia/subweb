@@ -377,11 +377,29 @@ pub(crate) async fn delete(
         ));
     }
 
-    let mut tx = state.db.pool.begin().await?;
+    crate::db::retry_busy(
+        || delete_account(&state, &user, &target_id),
+        AppError::is_busy,
+    )
+    .await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+/// Remove the account and every row that references it.
+///
+/// # Errors
+///
+/// Returns an error when a statement fails.
+async fn delete_account(
+    state: &AppState,
+    user: &CurrentUser,
+    target_id: &str,
+) -> Result<(), AppError> {
+    let mut tx = state.db.begin_write().await?;
     let owned = crate::db_query!(
         "SELECT project_id FROM project_members WHERE user_id = ? AND role = 'owner'",
     )
-    .bind(&target_id)
+    .bind(target_id)
     .fetch_all(&mut *tx)
     .await?;
     for row in &owned {
@@ -429,7 +447,7 @@ pub(crate) async fn delete(
         "DELETE FROM import_drafts WHERE user_id = ?",
     ] {
         crate::db_query!(statement)
-            .bind(&target_id)
+            .bind(target_id)
             .execute(&mut *tx)
             .await?;
     }
@@ -440,11 +458,11 @@ pub(crate) async fn delete(
          status = 'deleted' WHERE id = ?",
     )
     .bind(format!("deleted-{target_id}"))
-    .bind(&target_id)
+    .bind(target_id)
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
-    Ok(Json(json!({ "ok": true })))
+    Ok(())
 }
 
 #[derive(Debug, Deserialize)]

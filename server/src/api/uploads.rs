@@ -360,7 +360,7 @@ async fn finish_complete(
     let snapshot = profiles::snapshot(&profile)?;
     let asset_id = Uuid::new_v4().to_string();
     let now = now_ms();
-    let mut tx = state.db.pool.begin().await?;
+    let mut tx = state.db.begin_write().await?;
     crate::db_query!(
         "INSERT INTO media_assets (id, project_id, kind, original_name, path, storage_backend, \
          object_key, transcoder_backend, duration_ms, width, height, fps, tracks, state, progress, \

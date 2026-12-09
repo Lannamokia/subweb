@@ -392,7 +392,7 @@ pub async fn save_settings(
         "us-east-1".clone_into(&mut public.region);
     }
     let now = now_ms();
-    let mut tx = state.db.pool.begin().await?;
+    let mut tx = state.db.begin_write().await?;
     for (key, value) in [
         (
             KEY_ENABLED,

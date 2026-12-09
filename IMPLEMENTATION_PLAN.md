@@ -47,7 +47,7 @@
 - SQLx 异步访问数据库；SQLite 使用 SQLx 的 bundled SQLite 构建并在发布二进制中静态链接，PostgreSQL 和 MySQL/MariaDB 使用对应驱动及 Rustls。迁移按数据库分别维护并做真实集成测试，避免依赖必须连接开发数据库才能编译的查询宏。
 - FFmpeg/ffprobe 通过 `tokio::process::Command` 处理媒体；RustFFT 计算离线 STFT。所有外部命令使用参数数组，不经过 shell，媒体任务设置并发上限、取消和超时。
 - 数据库表驱动任务队列，首版不引入 Redis。任务具有状态、进度、尝试次数、错误信息、租约和幂等键。
-- SQLite 默认启用 WAL、外键和 busy timeout；PostgreSQL/MySQL/MariaDB 共用领域模型和服务接口，并使用各自验证过的迁移。
+- SQLite 默认启用 WAL、外键和 busy timeout；写事务使用 `BEGIN IMMEDIATE`，并对 `SQLITE_BUSY`/`SQLITE_BUSY_SNAPSHOT` 做短退避重试；PostgreSQL/MySQL/MariaDB 共用领域模型和服务接口，并使用各自验证过的迁移。
 - Argon2id 处理密码，媒体响应和上传使用流式 I/O；限制数据库连接池、WebSocket 写缓冲和 Worker 并发，优先压低常驻内存与峰值内存。
 - 部署文件：纯打包 Dockerfile、compose.yaml、`.env.example`、健康检查和部署说明。`scripts/build-image.sh` 在宿主机完成严格检查、Rust release 与前端构建并复用本地缓存，再复制产物到镜像；容器构建阶段不编译源码。发布提交 `Cargo.lock`，运行时镜像只包含编译产物、前端静态资源和必要媒体依赖。
 

@@ -229,7 +229,7 @@ pub async fn create_project(
         .map_err(|err| AppError::internal(format!("extra sections JSON: {err}")))?;
     let preamble = serde_json::to_string(&document.preamble)
         .map_err(|err| AppError::internal(format!("preamble JSON: {err}")))?;
-    let mut tx = state.db.pool.begin().await?;
+    let mut tx = state.db.begin_write().await?;
     crate::db_query!(
         "INSERT INTO projects (id, name, created_by, chinese_style, foreign_style, revision, \
          script_info, extra_sections, preamble, original_ass, watermark_enabled, audit_enabled, \
@@ -785,7 +785,7 @@ pub async fn restore_snapshot(
         .await?;
     let revision = current + 1;
     let now = now_ms();
-    let mut tx = state.db.pool.begin().await?;
+    let mut tx = state.db.begin_write().await?;
     crate::db_query!("DELETE FROM subtitle_lines WHERE project_id = ?")
         .bind(project_id)
         .execute(&mut *tx)

@@ -48,6 +48,13 @@ impl From<sqlx::Error> for ApplyFailure {
     }
 }
 
+impl ApplyFailure {
+    /// Whether the failure was a transaction that lost a race with another writer.
+    fn is_busy(&self) -> bool {
+        matches!(self, Self::App(error) if error.is_busy())
+    }
+}
+
 fn kind_name(mutation: &Mutation) -> &'static str {
     match mutation {
         Mutation::UpdateLines { .. } => "update-lines",
@@ -182,7 +189,7 @@ async fn apply_inner(
     project_id: &str,
     request: &ApplyRequest,
 ) -> Result<Applied, ApplyFailure> {
-    let mut tx = state.db.pool.begin().await?;
+    let mut tx = state.db.begin_write().await?;
 
     if let Some(existing) =
         crate::db_query!("SELECT revision, project_id FROM operations WHERE id = ?")
@@ -1253,7 +1260,13 @@ pub async fn apply(
     if !role.can_edit() {
         return Err(AppError::Forbidden("viewers cannot modify the project".to_owned()).into());
     }
-    apply_inner(state, user, project_id, &request).await
+    // A write transaction that lost a race with another writer can be
+    // replayed; `operationId` keeps the replay idempotent.
+    crate::db::retry_busy(
+        || apply_inner(state, user, project_id, &request),
+        ApplyFailure::is_busy,
+    )
+    .await
 }
 
 /// Apply a batch and broadcast the resulting operation to connected clients.

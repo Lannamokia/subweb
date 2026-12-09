@@ -37,6 +37,9 @@ pub enum AppError {
     /// Database failure.
     #[error("database error: {0}")]
     Database(String),
+    /// Database rejected the transaction because it was busy with another writer.
+    #[error("database busy: {0}")]
+    Busy(String),
     /// Invalid request payload.
     #[error("invalid request: {0}")]
     Invalid(String),
@@ -91,6 +94,15 @@ impl AppError {
         Self::Internal(message.into())
     }
 
+    /// Whether the database rejected the operation because it was busy.
+    ///
+    /// Busy failures are transient: the same transaction can be retried once
+    /// the competing writer commits.
+    #[must_use]
+    pub const fn is_busy(&self) -> bool {
+        matches!(self, Self::Busy(_))
+    }
+
     /// Stable HTTP status.
     #[must_use]
     pub const fn status(&self) -> StatusCode {
@@ -98,6 +110,7 @@ impl AppError {
             Self::Config(_) | Self::Io(_) | Self::Database(_) | Self::Internal(_) => {
                 StatusCode::INTERNAL_SERVER_ERROR
             }
+            Self::Busy(_) => StatusCode::SERVICE_UNAVAILABLE,
             Self::Invalid(_) => StatusCode::BAD_REQUEST,
             Self::Unauthorized => StatusCode::UNAUTHORIZED,
             Self::Forbidden(_) => StatusCode::FORBIDDEN,
@@ -116,6 +129,7 @@ impl AppError {
             Self::Config(_) => "config",
             Self::Io(_) => "io",
             Self::Database(_) => "database",
+            Self::Busy(_) => "busy",
             Self::Invalid(_) => "invalid",
             Self::Unauthorized => "unauthorized",
             Self::Forbidden(_) => "forbidden",
@@ -131,8 +145,22 @@ impl AppError {
 
 impl From<sqlx::Error> for AppError {
     fn from(error: sqlx::Error) -> Self {
-        Self::Database(error.to_string())
+        if is_busy_database_error(&error) {
+            Self::Busy(error.to_string())
+        } else {
+            Self::Database(error.to_string())
+        }
     }
+}
+
+/// SQLite reports `SQLITE_BUSY` (5) and `SQLITE_BUSY_SNAPSHOT` (517) as the
+/// extended result code; both mean the transaction lost a race with another
+/// writer and can be retried.
+fn is_busy_database_error(error: &sqlx::Error) -> bool {
+    error
+        .as_database_error()
+        .and_then(sqlx::error::DatabaseError::code)
+        .is_some_and(|code| matches!(code.as_ref(), "5" | "517"))
 }
 
 impl From<std::io::Error> for AppError {
@@ -163,6 +191,10 @@ impl IntoResponse for AppError {
             Self::Internal(detail) | Self::Database(detail) | Self::Io(detail) => {
                 tracing::error!(%detail, "internal error");
                 "internal server error".to_owned()
+            }
+            Self::Busy(detail) => {
+                tracing::warn!(%detail, "database busy; transaction retries exhausted");
+                "database busy, please retry".to_owned()
             }
             other => {
                 if status.is_server_error() {
