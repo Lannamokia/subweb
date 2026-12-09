@@ -610,8 +610,56 @@ async fn apply_inner(
                 });
             }
             Mutation::DeleteLines { lines: deleted } => {
-                let ids: Vec<String> = deleted.iter().map(|line| line.id.clone()).collect();
-                for id in &ids {
+                let deleted_ids: HashSet<String> =
+                    deleted.iter().map(|line| line.id.clone()).collect();
+                let order: Vec<String> = lines.iter().map(|line| line.id.clone()).collect();
+                // Preserve original positions in the stored inverse. Group deleted
+                // rows into contiguous blocks and anchor each block after its last
+                // surviving predecessor.
+                let mut block_start = None;
+                for (position, line_id) in order.iter().enumerate() {
+                    let is_deleted = deleted_ids.contains(line_id);
+                    match (block_start, is_deleted) {
+                        (None, true) => block_start = Some(position),
+                        (Some(start), false) => {
+                            let block: Vec<SubtitleLine> = order[start..position]
+                                .iter()
+                                .filter_map(|id| index.get(id).cloned())
+                                .collect();
+                            let anchor = if start > 0 {
+                                Some(order[start - 1].clone())
+                            } else {
+                                None
+                            };
+                            if !block.is_empty() {
+                                inverse.push(Mutation::InsertLines {
+                                    after_id: anchor,
+                                    lines: block,
+                                });
+                            }
+                            block_start = None;
+                        }
+                        _ => {}
+                    }
+                }
+                if let Some(start) = block_start {
+                    let block: Vec<SubtitleLine> = order[start..]
+                        .iter()
+                        .filter_map(|id| index.get(id).cloned())
+                        .collect();
+                    let anchor = if start > 0 {
+                        Some(order[start - 1].clone())
+                    } else {
+                        None
+                    };
+                    if !block.is_empty() {
+                        inverse.push(Mutation::InsertLines {
+                            after_id: anchor,
+                            lines: block,
+                        });
+                    }
+                }
+                for id in &deleted_ids {
                     crate::db_query!("DELETE FROM subtitle_lines WHERE project_id = ? AND id = ?")
                         .bind(project_id)
                         .bind(id)
@@ -619,11 +667,7 @@ async fn apply_inner(
                         .await?;
                     index.remove(id);
                 }
-                lines.retain(|line| !ids.contains(&line.id));
-                inverse.push(Mutation::InsertLines {
-                    after_id: None,
-                    lines: deleted.clone(),
-                });
+                lines.retain(|line| !deleted_ids.contains(&line.id));
             }
             Mutation::MoveLines { ids, direction } => {
                 let mut order: Vec<String> = crate::db_query_scalar!(
