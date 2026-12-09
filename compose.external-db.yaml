@@ -17,7 +17,6 @@ services:
       - subweb-pg:/var/lib/postgresql/data
 
   migrate:
-    build: .
     image: subweb:local
     environment: &db-env
       APP_ROLE: migrate
