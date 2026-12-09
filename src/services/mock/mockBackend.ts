@@ -14,6 +14,7 @@ import {
   SELF_USER,
   type ApplyMeta,
   type ApplyResult,
+  type AudioSegment,
   type EditorService,
   type Mutation,
   type RealtimeHandle,
@@ -612,7 +613,7 @@ export class MockBackend implements EditorService {
     return getKeyframes();
   }
 
-  async getAudioSegment(startMs: number, endMs: number): Promise<Float32Array> {
+  async getAudioSegment(startMs: number, endMs: number): Promise<AudioSegment> {
     await latency(60);
     return getAudioSegment(startMs, endMs);
   }

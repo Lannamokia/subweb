@@ -92,8 +92,9 @@ Local 项目路径完全保留：`DATA_DIR/media/<asset>/...`，播放仍由 `se
   - `.m3u8`：Rust 读取对象文本（仅小 playlist），把相对 URI 改写为
     `/api/media/<asset>/hls/<resolved>`；不代理分片字节。
   - 其他 HLS 文件：302 到短时预签名 S3 GET；浏览器直接读取对象。
-  - `/api/media/<asset>/audio-url?startMs&endMs`：HEAD PCM 得到大小，返回预签名 URL +
-    `startBytes/endBytes/totalBytes`；前端用 `Range` 直接向 S3 取音频。
+  - `/api/media/<asset>/audio-url?startMs&endMs`：读取 `audio.json`（缺失回退 16kHz
+    单声道）并 HEAD PCM，返回预签名 URL + `startBytes/endBytes/totalBytes` 及
+    `sampleRate/channels/format`；前端按 s16le 解析并用 `Range` 直接向 S3 取音频。
   - `/api/media/<asset>/spectrum/manifest.json`、`/spectrum/{level}/{tile}`、
     `/keyframes.json`：302 到预签名 GET。
 - 旧 `/audio` 在 object 项目返回 302 到整个 PCM（兼容旧前端）；新前端使用 `audio-url`。

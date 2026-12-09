@@ -97,6 +97,13 @@ export interface VerticalTextRequest {
   centerY?: number;
 }
 
+/** Locator audio segment. `samples` is interleaved Float32 (-1..1). */
+export interface AudioSegment {
+  samples: Float32Array;
+  sampleRate: number;
+  channels: number;
+}
+
 export interface VerticalPoint {
   x: number;
   y: number;
@@ -163,7 +170,7 @@ export interface EditorService {
   getSpectrumTile(levelIndex: number, tileIndex: number): Promise<Uint8Array>;
   getKeyframes(): Promise<number[]>;
   /** 16kHz 单声道 PCM（mock 合成，仅用于选区试听） */
-  getAudioSegment(startMs: number, endMs: number): Promise<Float32Array>;
+  getAudioSegment(startMs: number, endMs: number): Promise<AudioSegment>;
   /** 媒体版本列表；未实现时由旧后端兼容路径隐藏版本管理。 */
   listMediaVersions?(): Promise<MediaVersion[]>;
   /** 激活一个 ready 版本，返回新的当前媒体状态。 */

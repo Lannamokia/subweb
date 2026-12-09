@@ -5,12 +5,14 @@
  * 能量模型直接生成“已预生成瓦片”，浏览器不做任何 FFT。音频段由共享的
  * 包络函数合成，使频谱观感与听感大致对应。
  */
+import type { AudioSegment } from '../api';
 import type { SpectrumManifest } from '../../types';
 import { DEMO_DURATION_MS } from './demoProject';
 
 export const SPECTRUM_BINS = 512;
 export const SPECTRUM_SAMPLE_RATE = 48000;
-export const AUDIO_SAMPLE_RATE = 16000;
+export const AUDIO_SAMPLE_RATE = 48000;
+export const AUDIO_CHANNELS = 2;
 export const TILE_COLUMNS = 512;
 
 export const SPECTRUM_MANIFEST: SpectrumManifest = {
@@ -124,21 +126,23 @@ export function getKeyframes(): number[] {
   return out;
 }
 
-/** mock 定位音频：16kHz 单声道 Float32，由包络+基频合成，可试听 */
-export function getAudioSegment(startMs: number, endMs: number): Float32Array {
-  const n = Math.max(1, Math.round(((endMs - startMs) / 1000) * AUDIO_SAMPLE_RATE));
-  const out = new Float32Array(n);
-  for (let i = 0; i < n; i++) {
+/** mock 定位音频：48kHz 双声道交错 Float32，由包络+基频合成，可试听 */
+export function getAudioSegment(startMs: number, endMs: number): AudioSegment {
+  const frames = Math.max(1, Math.round(((endMs - startMs) / 1000) * AUDIO_SAMPLE_RATE));
+  const samples = new Float32Array(frames * AUDIO_CHANNELS);
+  for (let i = 0; i < frames; i++) {
     const tMs = startMs + (i / AUDIO_SAMPLE_RATE) * 1000;
     const env = speechEnvelope(tMs);
     const f0 = pitchAt(tMs);
     const t = tMs / 1000;
-    let s = 0;
-    s += Math.sin(2 * Math.PI * f0 * t) * 0.5;
-    s += Math.sin(2 * Math.PI * f0 * 2 * t) * 0.25;
-    s += Math.sin(2 * Math.PI * f0 * 3 * t) * 0.12;
-    s += (hash01(i * 31) - 0.5) * 0.12; // 气声
-    out[i] = s * env * 0.6;
+    let value = 0;
+    value += Math.sin(2 * Math.PI * f0 * t) * 0.5;
+    value += Math.sin(2 * Math.PI * f0 * 2 * t) * 0.25;
+    value += Math.sin(2 * Math.PI * f0 * 3 * t) * 0.12;
+    value += (hash01(i * 31) - 0.5) * 0.12; // 气声
+    value *= env * 0.6;
+    samples[i * AUDIO_CHANNELS] = value;
+    samples[i * AUDIO_CHANNELS + 1] = value * 0.92;
   }
-  return out;
+  return { samples, sampleRate: AUDIO_SAMPLE_RATE, channels: AUDIO_CHANNELS };
 }

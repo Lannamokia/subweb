@@ -21,6 +21,7 @@ import type {
   ApplyConflict,
   ApplyMeta,
   ApplyResult,
+  AudioSegment,
   EditorService,
   Mutation,
   RealtimeEvent,
@@ -47,6 +48,7 @@ import {
 } from '../storage';
 import type { MultipartInit, SignedPart, UploadSigner } from '../directUpload';
 import { uuid } from '../../utils/time';
+import { s16leToFloat32 } from '../../media/audioPcm';
 
 export class RemoteAuthError extends Error {
   constructor() {
@@ -1464,8 +1466,8 @@ export class RemoteBackend implements EditorService {
     return this.keyframesCache ?? [];
   }
 
-  async getAudioSegment(startMs: number, endMs: number): Promise<Float32Array> {
-    if (!this.assetId) return new Float32Array(0);
+  async getAudioSegment(startMs: number, endMs: number): Promise<AudioSegment> {
+    if (!this.assetId) return { samples: new Float32Array(0), sampleRate: 48_000, channels: 2 };
     // Object-storage assets return a short-lived URL + byte range so audio bytes
     // go browser→S3 directly; local assets fall back to the proxy endpoint.
     const urlResponse = await fetch(
@@ -1477,20 +1479,29 @@ export class RemoteBackend implements EditorService {
         url: string;
         startBytes: number;
         endBytes: number;
+        sampleRate?: number;
+        channels?: number;
+        format?: string;
       };
       const ranged = await fetch(info.url, {
         headers: { Range: `bytes=${info.startBytes}-${info.endBytes}` },
       });
       if (!ranged.ok) throw new Error(`定位音频加载失败（HTTP ${ranged.status}）`);
-      return new Float32Array(await ranged.arrayBuffer());
+      const sampleRate = info.sampleRate ?? 16_000;
+      const channels = info.channels ?? 1;
+      const format = (info.format ?? 's16le').toLowerCase();
+      const buffer = await ranged.arrayBuffer();
+      const samples = format === 's16le' ? s16leToFloat32(buffer) : new Float32Array(buffer);
+      return { samples, sampleRate, channels };
     }
     const response = await fetch(
       `/api/media/${this.assetId}/audio?startMs=${Math.round(startMs)}&endMs=${Math.round(endMs)}`,
       { credentials: 'same-origin' },
     );
     if (!response.ok) throw new Error(`定位音频加载失败（HTTP ${response.status}）`);
-    const buffer = await response.arrayBuffer();
-    return new Float32Array(buffer);
+    const sampleRate = Number(response.headers.get('x-audio-sample-rate')) || 16_000;
+    const channels = Number(response.headers.get('x-audio-channels')) || 1;
+    return { samples: new Float32Array(await response.arrayBuffer()), sampleRate, channels };
   }
 
   connect(handlers: RealtimeHandlers): RealtimeHandle {

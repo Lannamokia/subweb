@@ -785,7 +785,7 @@ async fn media_pipeline_with_real_ffmpeg() {
             "-f",
             "lavfi",
             "-i",
-            "sine=frequency=440:sample_rate=48000:duration=3",
+            "sine=frequency=12000:sample_rate=48000:duration=3",
             "-c:v",
             "libx264",
             "-preset",
@@ -878,10 +878,17 @@ async fn media_pipeline_with_real_ffmpeg() {
     assert!((base_ms - 64.0 / 48.0).abs() < 1.0e-9);
     assert_eq!(manifest["levels"][1]["msPerColumn"], base_ms * 4.0);
     assert_eq!(manifest["levels"][2]["msPerColumn"], base_ms * 16.0);
+    let audio_json: Value = serde_json::from_slice(
+        &std::fs::read(asset_dir.join("audio.json")).expect("audio metadata"),
+    )
+    .expect("audio JSON");
+    assert_eq!(audio_json["sampleRate"], 48_000);
+    assert_eq!(audio_json["channels"], 2);
+    assert_eq!(audio_json["format"], "s16le");
     let pcm = std::fs::metadata(asset_dir.join("pcm.raw"))
         .expect("pcm")
         .len();
-    assert!(pcm >= 16_000 * 2 * 2, "pcm too short: {pcm}");
+    assert!(pcm >= 3 * 48_000 * 2 * 2, "pcm too short: {pcm}");
 
     let authorized = app
         .request(
@@ -935,7 +942,68 @@ async fn media_pipeline_with_real_ffmpeg() {
         )
         .await;
     assert_eq!(audio.status, StatusCode::OK);
-    assert_eq!(audio.body.len(), 16_000 * 4);
+    assert_eq!(
+        audio.headers.get("x-audio-sample-rate"),
+        Some(&HeaderValue::from_static("48000"))
+    );
+    assert_eq!(
+        audio.headers.get("x-audio-channels"),
+        Some(&HeaderValue::from_static("2"))
+    );
+    assert_eq!(audio.body.len(), 48_000 * 2 * 4);
+    let bandpass = std::process::Command::new("ffmpeg")
+        .args([
+            "-hide_banner",
+            "-f",
+            "s16le",
+            "-ar",
+            "48000",
+            "-ac",
+            "2",
+            "-i",
+        ])
+        .arg(asset_dir.join("pcm.raw"))
+        .args([
+            "-t",
+            "1",
+            "-af",
+            "bandpass=f=12000:width_type=h:w=1000,volumedetect",
+            "-f",
+            "null",
+            "-",
+        ])
+        .output()
+        .expect("ffmpeg bandpass");
+    assert!(bandpass.status.success());
+    let stderr = String::from_utf8_lossy(&bandpass.stderr);
+    let mean = stderr
+        .lines()
+        .find_map(|line| line.split("mean_volume:").nth(1))
+        .and_then(|value| value.trim().trim_end_matches(" dB").parse::<f64>().ok())
+        .expect("mean volume");
+    assert!(mean > -40.0, "12kHz component missing: {mean} dB");
+
+    // Old assets without audio.json fall back to 16 kHz mono.
+    std::fs::remove_file(asset_dir.join("audio.json")).expect("remove metadata");
+    let legacy_audio = app
+        .request(
+            "GET",
+            &format!("/api/media/{asset_id}/audio?startMs=0&endMs=1000"),
+            None,
+            &app.admin,
+            false,
+        )
+        .await;
+    assert_eq!(legacy_audio.status, StatusCode::OK);
+    assert_eq!(
+        legacy_audio.headers.get("x-audio-sample-rate"),
+        Some(&HeaderValue::from_static("16000"))
+    );
+    assert_eq!(
+        legacy_audio.headers.get("x-audio-channels"),
+        Some(&HeaderValue::from_static("1"))
+    );
+    assert_eq!(legacy_audio.body.len(), 16_000 * 4);
     let tile = app
         .request(
             "GET",
@@ -1286,11 +1354,12 @@ async fn transcode_profiles_permissions_snapshot_and_retranscode() {
         .iter()
         .find(|profile| profile["id"] == "preset-cn-1-4")
         .expect("hd profile");
+    assert_eq!(hd["audioKbps"], 192);
     assert!(
         (hd["bandwidth"]["singleOverheadMbps"]
             .as_f64()
             .unwrap_or(0.0)
-            - 8.5344)
+            - 8.6016)
             .abs()
             < 0.01
     );
@@ -1298,7 +1367,7 @@ async fn transcode_profiles_permissions_snapshot_and_retranscode() {
         (hd["bandwidth"]["estimatedTotalMbps"]
             .as_f64()
             .unwrap_or(0.0)
-            - 34.1376)
+            - 34.4064)
             .abs()
             < 0.02
     );

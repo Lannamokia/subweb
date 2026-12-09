@@ -264,6 +264,10 @@ async fn s3_settings_direct_upload_worker_and_signed_playback() {
     );
     assert!(keys.iter().any(|key| key.ends_with("pcm.raw")), "{keys:?}");
     assert!(
+        keys.iter().any(|key| key.ends_with("audio.json")),
+        "{keys:?}"
+    );
+    assert!(
         keys.iter()
             .any(|key| key.ends_with("spectrum/manifest.json")),
         "{keys:?}"
@@ -330,6 +334,15 @@ async fn s3_settings_direct_upload_worker_and_signed_playback() {
         audio_body["startBytes"].as_u64().expect("start"),
         audio_body["endBytes"].as_u64().expect("end")
     );
+    assert_eq!(audio_body["sampleRate"], 48_000);
+    assert_eq!(audio_body["channels"], 2);
+    assert_eq!(audio_body["format"], "s16le");
+    assert_eq!(
+        audio_body["endBytes"].as_u64().expect("end")
+            - audio_body["startBytes"].as_u64().expect("start")
+            + 1,
+        48_000 * 2 * 2
+    );
     let audio_response = app
         .state
         .http
@@ -344,7 +357,7 @@ async fn s3_settings_direct_upload_worker_and_signed_playback() {
         audio_response.status()
     );
     let audio_bytes = audio_response.bytes().await.expect("audio bytes");
-    assert!(!audio_bytes.is_empty());
+    assert_eq!(audio_bytes.len(), 48_000 * 2 * 2);
 
     for relative in [
         "spectrum/manifest.json",

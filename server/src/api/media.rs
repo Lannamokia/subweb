@@ -17,6 +17,7 @@ use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 use crate::audit::ClientInfo;
 use crate::auth::{CurrentUser, now_ms, require_csrf};
 use crate::error::AppError;
+use crate::media::audio::{self, AudioMetadata};
 use crate::media::{run_command_checked, safe_asset_path};
 use crate::models::{MediaState, MediaStatus, QsvLowPower, Role, TranscodeProfile};
 use crate::service::profiles::{self as profile_service};
@@ -1102,7 +1103,10 @@ pub(crate) struct AudioQuery {
     end_ms: Option<i64>,
 }
 
-/// Serve a slice of 16 kHz mono PCM as f32le.
+/// Serve a slice of interleaved PCM as f32le.
+///
+/// New assets are 48 kHz stereo; assets without `audio.json` fall back to the
+/// legacy 16 kHz mono layout.
 ///
 /// # Errors
 ///
@@ -1121,24 +1125,33 @@ pub(crate) async fn audio(
     let metadata = tokio::fs::metadata(&pcm_path)
         .await
         .map_err(|_| AppError::NotFound("localisation audio has not been generated".to_owned()))?;
-    let total_samples = usize::try_from(metadata.len() / 2).unwrap_or(usize::MAX);
-    let total_ms = i64::try_from(total_samples)
-        .unwrap_or(i64::MAX)
-        .saturating_mul(1000)
-        / 16_000;
+    let audio_meta =
+        audio::read_metadata(&state.config.asset_dir(&asset_id).join("audio.json")).await;
+    let frame_bytes = audio_meta.frame_bytes();
+    let total_frames = metadata.len() / frame_bytes;
+    let total_ms =
+        i64::try_from(total_frames.saturating_mul(1000) / u64::from(audio_meta.sample_rate))
+            .unwrap_or(i64::MAX);
     let start_ms = query.start_ms.unwrap_or(0).clamp(0, total_ms);
     let end_ms = query.end_ms.unwrap_or(total_ms).clamp(start_ms, total_ms);
-    let start = usize::try_from(start_ms.saturating_mul(16)).unwrap_or(usize::MAX);
-    let count = usize::try_from((end_ms - start_ms).saturating_mul(16)).unwrap_or(0);
-    let count = count.min(total_samples.saturating_sub(start));
+    let start_frame = u64::try_from(start_ms)
+        .unwrap_or(0)
+        .saturating_mul(u64::from(audio_meta.sample_rate))
+        / 1000;
+    let end_frame = u64::try_from(end_ms)
+        .unwrap_or(0)
+        .saturating_mul(u64::from(audio_meta.sample_rate))
+        / 1000;
+    let start_frame = start_frame.min(total_frames);
+    let end_frame = end_frame.min(total_frames).max(start_frame);
+    let count_frames = end_frame - start_frame;
     let mut file = tokio::fs::File::open(&pcm_path).await?;
-    file.seek(std::io::SeekFrom::Start(
-        u64::try_from(start * 2).unwrap_or(0),
-    ))
-    .await?;
-    let mut raw = vec![0_u8; count * 2];
+    file.seek(std::io::SeekFrom::Start(start_frame * frame_bytes))
+        .await?;
+    let byte_count = usize::try_from(count_frames.saturating_mul(frame_bytes)).unwrap_or(0);
+    let mut raw = vec![0_u8; byte_count];
     file.read_exact(&mut raw).await?;
-    let mut output = Vec::with_capacity(count * 4);
+    let mut output = Vec::with_capacity(byte_count / 2 * 4);
     for pair in raw.chunks_exact(2) {
         let sample = i16::from_le_bytes([pair[0], pair[1]]);
         let value = f32::from(sample) / 32768.0;
@@ -1151,7 +1164,16 @@ pub(crate) async fn audio(
         HeaderValue::from_static("application/octet-stream"),
     );
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    headers.insert("x-audio-sample-rate", HeaderValue::from_static("16000"));
+    headers.insert(
+        "x-audio-sample-rate",
+        HeaderValue::from_str(&audio_meta.sample_rate.to_string())
+            .map_err(|err| AppError::internal(format!("sample-rate header: {err}")))?,
+    );
+    headers.insert(
+        "x-audio-channels",
+        HeaderValue::from_str(&audio_meta.channels.to_string())
+            .map_err(|err| AppError::internal(format!("channels header: {err}")))?,
+    );
     Ok(response)
 }
 
@@ -1163,6 +1185,9 @@ pub(crate) struct AudioUrl {
     end_bytes: u64,
     total_bytes: u64,
     expires_at: i64,
+    sample_rate: u32,
+    channels: u16,
+    format: String,
 }
 
 /// Return a short-lived URL and byte range for object-stored PCM.
@@ -1184,21 +1209,41 @@ pub(crate) async fn audio_url(
         return Err(AppError::Conflict("项目媒体使用本地存储".to_owned()));
     }
     let (config, client, key) = object_key_for(&state, &asset, "pcm.raw").await?;
+    let audio_key = key.rsplit_once('/').map_or_else(
+        || "audio.json".to_owned(),
+        |(prefix, _)| format!("{prefix}/audio.json"),
+    );
+    let audio_meta = client
+        .get_bytes(&audio_key)
+        .await
+        .ok()
+        .map_or_else(AudioMetadata::legacy, |bytes| audio::parse_metadata(&bytes));
     let total_bytes = client.object_size(&key).await?;
-    if total_bytes < 2 {
+    let frame_bytes = audio_meta.frame_bytes();
+    if total_bytes < frame_bytes {
         return Err(AppError::NotFound(
             "localisation audio has not been generated".to_owned(),
         ));
     }
-    let total_samples = total_bytes / 2;
-    let total_ms = i64::try_from(total_samples).unwrap_or(i64::MAX) * 1000 / 16_000;
+    let total_frames = total_bytes / frame_bytes;
+    let total_ms =
+        i64::try_from(total_frames.saturating_mul(1000) / u64::from(audio_meta.sample_rate))
+            .unwrap_or(i64::MAX);
     let start_ms = query.start_ms.unwrap_or(0).clamp(0, total_ms);
     let end_ms = query.end_ms.unwrap_or(total_ms).clamp(start_ms, total_ms);
-    #[expect(clippy::cast_sign_loss, reason = "clamped non-negative milliseconds")]
-    let start_bytes = (start_ms as u64).saturating_mul(32).min(total_bytes);
-    #[expect(clippy::cast_sign_loss, reason = "clamped non-negative milliseconds")]
-    let end_bytes = (end_ms as u64)
-        .saturating_mul(32)
+    let start_frame = u64::try_from(start_ms)
+        .unwrap_or(0)
+        .saturating_mul(u64::from(audio_meta.sample_rate))
+        / 1000;
+    let end_frame = u64::try_from(end_ms)
+        .unwrap_or(0)
+        .saturating_mul(u64::from(audio_meta.sample_rate))
+        / 1000;
+    let start_frame = start_frame.min(total_frames);
+    let end_frame = end_frame.min(total_frames).max(start_frame);
+    let start_bytes = start_frame.saturating_mul(frame_bytes).min(total_bytes);
+    let end_bytes = end_frame
+        .saturating_mul(frame_bytes)
         .saturating_sub(1)
         .min(total_bytes.saturating_sub(1));
     let (url, expires_at) = if config.public.cdn_base_url.trim().is_empty() {
@@ -1219,6 +1264,9 @@ pub(crate) async fn audio_url(
         end_bytes,
         total_bytes,
         expires_at,
+        sample_rate: audio_meta.sample_rate,
+        channels: audio_meta.channels,
+        format: audio_meta.format,
     }))
 }
 

@@ -34,7 +34,7 @@ case "$last" in
   *.raw)
     count=48000
     case "$last" in
-      */pcm.raw) count=16000 ;;
+      */pcm.raw) count=96000 ;;
     esac
     dd if=/dev/zero of="$last" bs=2 count="$count" 2>/dev/null
     ;;

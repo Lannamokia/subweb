@@ -3,10 +3,12 @@
  *
  * - computePeaks：从 PCM 段计算每列 min/max（纯函数，可单测）；
  * - 瓦片按固定时长（默认 5s）切分，带 LRU 缓存，绝不一次加载整段音频；
- * - mock：用合成 PCM 段；remote：复用已鉴权的 /audio PCM range 接口（有界），
- *   未来后端波形瓦片端点（见 docs/FRONTEND_BACKEND_HANDOFF.md）可无缝替换。
+ * - mock：用合成 PCM 段；remote：复用已鉴权的 /audio PCM range 接口（有界）；
+ * - 多声道交错 PCM 先平均 mixdown 成单声道再做峰值计算，未来后端波形瓦片端点
+ *   （见 docs/FRONTEND_BACKEND_HANDOFF.md）可无缝替换。
  */
 import type { EditorService } from '../services/api';
+import { mixdownToMono } from './audioPcm';
 
 export interface WaveformPeaks {
   /** 每列最小值（-1..1） */
@@ -48,7 +50,9 @@ export function computePeaks(samples: Float32Array, columns: number): WaveformPe
 export interface WaveformTile {
   startMs: number;
   durationMs: number;
+  /** Mono mixdown used for min/max peaks. */
   samples: Float32Array;
+  sampleRate?: number;
 }
 
 /**
@@ -75,11 +79,12 @@ export class WaveformProvider {
     const startMs = tileIndex * WAVEFORM_TILE_MS;
     void this.service
       .getAudioSegment(startMs, startMs + WAVEFORM_TILE_MS)
-      .then((pcm) => {
+      .then((segment) => {
         this.cache.set(tileIndex, {
-          samples: pcm,
+          samples: mixdownToMono(segment.samples, segment.channels),
           startMs,
           durationMs: WAVEFORM_TILE_MS,
+          sampleRate: segment.sampleRate,
         });
         while (this.cache.size > MAX_CACHED_TILES) {
           const oldest = this.cache.keys().next().value;

@@ -458,6 +458,7 @@ async fn extract_pcm(
     output: &Path,
     has_audio: bool,
     sample_rate: u32,
+    channels: u16,
     duration_ms: i64,
     token: &CancellationToken,
     progress: Option<tokio::sync::mpsc::Sender<f64>>,
@@ -480,7 +481,7 @@ async fn extract_pcm(
         "-map".to_owned(),
         "0:a:0".to_owned(),
         "-ac".to_owned(),
-        "1".to_owned(),
+        channels.to_string(),
         "-ar".to_owned(),
         sample_rate.to_string(),
         "-f".to_owned(),
@@ -564,7 +565,7 @@ async fn upload_object_outputs(
         &crate::storage::join_key(prefix, "spectrum/"),
         &mut files,
     )?;
-    for name in ["pcm.raw", "keyframes.json"] {
+    for name in ["pcm.raw", "audio.json", "keyframes.json"] {
         let path = asset_dir.join(name);
         if path.is_file() {
             files.push((path, crate::storage::join_key(prefix, name)));
@@ -723,13 +724,18 @@ async fn process_job_inner(
             &source,
             &pcm_path,
             !probe.tracks.is_empty(),
-            16_000,
+            crate::media::audio::AUDIO_SAMPLE_RATE,
+            crate::media::audio::AUDIO_CHANNELS,
             probe.duration_ms,
             token,
             Some(pcm_progress),
         ),
     )
     .await?;
+    crate::media::audio::write_metadata(
+        &asset_dir.join("audio.json"),
+        &crate::media::audio::AudioMetadata::unified(),
+    )?;
     let spectrum_pcm_path = asset_dir.join("spectrum.raw");
     let spectrum_sample_rate = probe
         .tracks
@@ -749,6 +755,7 @@ async fn process_job_inner(
             &spectrum_pcm_path,
             !probe.tracks.is_empty(),
             spectrum_sample_rate,
+            1,
             probe.duration_ms,
             token,
             Some(spectrum_pcm_progress),

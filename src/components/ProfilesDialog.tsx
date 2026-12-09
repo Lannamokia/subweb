@@ -47,7 +47,7 @@ function defaultInput(): RemoteProfileInput {
       { height: 540, videoKbps: 1500, maxrateKbps: 1650, bufsizeKbps: 3000 },
       { height: 360, videoKbps: 700, maxrateKbps: 770, bufsizeKbps: 1400 },
     ],
-    audioKbps: 128,
+    audioKbps: 192,
     audienceMax: 8,
     qsvLowPower: 'auto',
   };

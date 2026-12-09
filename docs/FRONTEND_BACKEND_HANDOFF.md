@@ -200,8 +200,11 @@ X-CSRF-Token: <session csrf>
 
 ## 8. 波形瓦片（可选优化，前端已实现 PCM 降级）
 
-前端波形当前复用已鉴权的 `GET /api/media/{assetId}/audio?startMs&endMs`（f32le PCM），
-按 5s/瓦片有界懒加载 + LRU（`src/media/waveform.ts`），不会一次拉取整段音频。
+前端波形当前复用已鉴权的 `GET /api/media/{assetId}/audio?startMs&endMs`；新资产为
+48 kHz 双声道 s16le，本地端点转成 f32le 并返回 `x-audio-sample-rate`/`x-audio-channels`，
+对象存储走 `audio-url` 的 s16le + sampleRate/channels/format。多声道先 mixdown 成单声道，
+再按 5s/瓦片有界懒加载 + LRU（`src/media/waveform.ts`），不会一次拉取整段音频。
+无 `audio.json` 的旧资产回退 16 kHz 单声道。
 若长视频需要更省带宽，可提供预生成峰值瓦片：
 
 ```

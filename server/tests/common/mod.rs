@@ -522,11 +522,11 @@ pub async fn matrix_workflow(app: &TestApp) {
     let profiles = profiles.json();
     let profiles = profiles.as_array().expect("profiles");
     assert!(profiles.len() >= 4);
-    assert!(
-        profiles
-            .iter()
-            .any(|profile| profile["id"] == "preset-cn-1-4" && profile["qsvLowPower"] == "auto")
-    );
+    assert!(profiles.iter().any(|profile| {
+        profile["id"] == "preset-cn-1-4"
+            && profile["qsvLowPower"] == "auto"
+            && profile["audioKbps"] == 192
+    }));
 
     let fonts = app
         .request(

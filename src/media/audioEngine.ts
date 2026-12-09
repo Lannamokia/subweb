@@ -1,12 +1,15 @@
 /**
- * 选区音频引擎（Web Audio + mock PCM）。
+ * 选区音频引擎（Web Audio + mock/remote PCM）。
  * 对应规划 6 节“定位音频”：播放选区、当前行、前后 500ms、首尾 500ms、到结尾。
- * getAudioSegment 由 service.ts 选择 mock 合成或真实鉴权 PCM 端点。
+ * getAudioSegment 返回交错 Float32 与真实 sampleRate/channels；这里按元数据
+ * 创建多声道 AudioBuffer 并去交错，不再固定 16 kHz 单声道。
  * 播放选区前会暂停 HLS 视频，避免视频 AAC 与定位音频同时发声。
  */
 import { useEditorStore } from '../store/editorStore';
+import type { AudioSegment } from '../services/api';
 import { getEditorService } from '../services/service';
 import { playback } from './playback';
+import { deinterleave } from './audioPcm';
 
 class AudioEngine {
   private ctx: AudioContext | null = null;
@@ -46,16 +49,21 @@ class AudioEngine {
       store.toast('info', '选区过长，仅播放前 60 秒');
     }
     if (end <= startMs) return;
-    let pcm: Float32Array;
+    let segment: AudioSegment;
     try {
-      pcm = await getEditorService().getAudioSegment(startMs, end);
+      segment = await getEditorService().getAudioSegment(startMs, end);
     } catch (err) {
       store.toast('error', err instanceof Error ? `音频加载失败：${err.message}` : '音频加载失败');
       return;
     }
     const ctx = this.ensureCtx();
-    const buffer = ctx.createBuffer(1, pcm.length, 16000);
-    buffer.getChannelData(0).set(pcm);
+    const channelData = deinterleave(segment.samples, segment.channels);
+    const frames = channelData[0]?.length ?? 0;
+    if (!frames) return;
+    const buffer = ctx.createBuffer(segment.channels, frames, segment.sampleRate);
+    for (let channel = 0; channel < segment.channels; channel += 1) {
+      buffer.getChannelData(channel).set(channelData[channel]);
+    }
     const src = ctx.createBufferSource();
     src.buffer = buffer;
     if (this.gain) {

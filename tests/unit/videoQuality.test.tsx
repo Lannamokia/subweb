@@ -81,7 +81,11 @@ vi.mock('../../src/services/service', () => ({
       levels: [],
     }),
     getSpectrumTile: async () => new Uint8Array(),
-    getAudioSegment: async () => new Float32Array(),
+    getAudioSegment: async () => ({
+      samples: new Float32Array(),
+      sampleRate: 48_000,
+      channels: 2,
+    }),
   }),
 }));
 

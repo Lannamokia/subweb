@@ -1,5 +1,6 @@
 //! Media probing, transcoding, spectrum generation and the job queue.
 
+pub mod audio;
 pub mod probe;
 pub mod progress;
 pub mod queue;

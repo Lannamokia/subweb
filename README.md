@@ -93,10 +93,10 @@ docker run -d --name subweb -p 8080:8080 \
 
 | 档位 | 视频档位 | 音频 | 最高单路（含5%） | 建议人数 | 估算总上传 |
 |---|---|---:|---:|---:|---:|
-| 1–4 人高清 | 1080p 8000k / 720p 4000k / 540p 2000k / 360p 800k | 128k | 8.5344 Mbps | 4 | 34.1376 Mbps |
-| 5–8 人均衡 | 720p 4000k / 540p 2000k / 360p 800k | 128k | 4.3344 Mbps | 8 | 34.6752 Mbps |
-| 9–12 人省流 | 540p 2500k / 360p 1000k / 240p 500k | 128k | 2.7594 Mbps | 12 | 33.1128 Mbps |
-| 13–20 人多人 | 540p 1500k / 360p 800k / 240p 400k | 96k | 1.6758 Mbps | 20 | 33.5160 Mbps |
+| 1–4 人高清 | 1080p 8000k / 720p 4000k / 540p 2000k / 360p 800k | 192k | 8.6016 Mbps | 4 | 34.4064 Mbps |
+| 5–8 人均衡 | 720p 4000k / 540p 2000k / 360p 800k | 192k | 4.4016 Mbps | 8 | 35.2128 Mbps |
+| 9–12 人省流 | 540p 2500k / 360p 1000k / 240p 500k | 192k | 2.8266 Mbps | 12 | 33.9192 Mbps |
+| 13–20 人多人 | 540p 1500k / 360p 800k / 240p 400k | 192k | 1.7766 Mbps | 20 | 35.5320 Mbps |
 
 maxrate/bufsize 默认分别约为视频码率的 1.1 倍和 2 倍；API 返回计算后的
 `bandwidth.singleOverheadMbps`、`estimatedTotalMbps` 与警告。自定义档位不强制限制在预设内，
@@ -262,7 +262,7 @@ WEB_DIR="$PWD/dist" ./target/release/subweb-server
 
 1. `ffprobe` 解析容器、流、时长、分辨率、帧率、音轨。
 2. 关键帧索引。
-3. 16 kHz 单声道 s16 PCM 定位音频。
+3. 48 kHz 双声道 s16 PCM 定位音频，试听与波形共用。
 4. 按 Aegisub FFTW 默认质量 3 离线生成频谱：源音轨采样率、1024 点无窗 FFT、
    64 采样 hop、512 个线性 bin、`log10(1 + 9·|FFT|/√2048)` 归一化；
    生成 1/4/16 倍 hop 的三级 uint8 瓦片（512 列/瓦片，列优先，manifest v3）。
@@ -271,7 +271,7 @@ WEB_DIR="$PWD/dist" ./target/release/subweb-server
 6. 临时目录完成后原子 rename，写 `ready.json`；失败/取消可重试，命令超时/取消会终止子进程。
 
 频谱由后端计算，前端只拉取可视瓦片并调色；当前行使用橙色频谱色调，每行起点红、
-终点蓝。远程模式视频使用本地打包的 hls.js（Safari 原生 HLS），选区音频走 16 kHz PCM，
+终点蓝。远程模式视频使用本地打包的 hls.js（Safari 原生 HLS），选区音频走 48 kHz 双声道 PCM，
 播放选区前会暂停视频音轨，避免双路发声。空格播放当前选中行，Ctrl+P 从播放头连续播放/暂停。
 
 项目通过 `project_active_media` 显式记录当前媒体版本；新上传/直传会自动激活新版本，
@@ -600,7 +600,7 @@ SUBWEB_ADMIN_PASSWORD=test-pass-123 npm run e2e:remote
 ```text
 -c:v h264_qsv -preset veryfast -pix_fmt nv12 [-low_power 1]
 -b:v:0 800k -maxrate:v:0 880k -bufsize:v:0 1600k
--c:a aac -b:a 128k -ac 2
+-c:a aac -b:a 192k -ac 2
 -f hls -hls_time 3 -hls_segment_type fmp4 -var_stream_map v:0,a:0,name:360p
 ```
 
