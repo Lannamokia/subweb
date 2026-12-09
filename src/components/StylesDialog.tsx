@@ -8,6 +8,7 @@
  * - viewer 只读；字体名使用可搜索 combobox 复用项目字体 family，同时允许手动输入。
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { AlignmentGrid } from './AlignmentGrid';
 import { DialogShell } from './Dialogs';
 import { getRemoteBackend, isRemoteMode } from '../services/service';
 import { useEditorStore } from '../store/editorStore';
@@ -245,12 +246,6 @@ export function FontFamilyCombobox({
     </div>
   );
 }
-
-const ALIGN_ROWS = [
-  [7, 8, 9],
-  [4, 5, 6],
-  [1, 2, 3],
-];
 
 export function StylesDialog() {
   const closeDialog = useUiStore((s) => s.closeDialog);
@@ -594,19 +589,12 @@ export function StylesDialog() {
                 </label>
                 <div className="style-align">
                   <span>对齐 (Alignment)</span>
-                  <div className="style-align-grid">
-                    {ALIGN_ROWS.flat().map((value) => (
-                      <button
-                        key={value}
-                        type="button"
-                        className={`align-cell${draft.alignment === value ? ' active' : ''}`}
-                        disabled={!canEdit}
-                        onClick={() => patch({ alignment: value })}
-                      >
-                        {value}
-                      </button>
-                    ))}
-                  </div>
+                  <AlignmentGrid
+                    value={draft.alignment}
+                    disabled={!canEdit}
+                    testIdPrefix="style-alignment"
+                    onChange={(alignment) => patch({ alignment })}
+                  />
                 </div>
                 <label>
                   <span>左边距 (MarginL)</span>
